@@ -3,6 +3,8 @@ import { EditorSelection } from "@codemirror/state";
 
 import {
   adjacentSqlStatementRange,
+  findMongoValuePlaceholderRange,
+  isMongoValuePlaceholderSelection,
   resolveWorksheetRunScope,
   selectedSqlBatchStatements,
   sqlStatementAtPosition,
@@ -296,6 +298,35 @@ describe("resolveWorksheetRunScope", () => {
     const r = scoped("", "mysql");
     expect(r.scope).toBe("document");
     expect(r.text).toBe("");
+  });
+
+  it("ignores auto-selected MongoDB '\"<value>\"' placeholder interior so Run executes the full expression while preserving deliberate selections", () => {
+    const doc = 'db.order_events.find({ "order_no": "<value>" })';
+    const range = findMongoValuePlaceholderRange(doc);
+    expect(range).toEqual({ from: 36, to: 43 });
+    expect(doc.slice(range!.from, range!.to)).toBe("<value>");
+    expect(isMongoValuePlaceholderSelection(doc, range!.from, range!.to, "mongodb")).toBe(true);
+    expect(isMongoValuePlaceholderSelection(doc, range!.from, range!.to, "redis")).toBe(false);
+    expect(isMongoValuePlaceholderSelection(doc, range!.from - 1, range!.to + 1, "mongodb")).toBe(false);
+
+    // Selecting strictly `<value>` inside `"<value>"` on MongoDB runs the whole valid expression
+    const placeholderScope = scoped(doc, "mongodb", range!.from, range!.to);
+    expect(placeholderScope.scope).toBe("document");
+    expect(placeholderScope.text).toBe(doc);
+
+    // Deliberate selection of a full query on MongoDB still runs just that selection
+    const multiMongo = 'db.orders.find({ "status": "paid" })\ndb.events.find({ "id": "1" })';
+    const firstLineEnd = multiMongo.indexOf("\n");
+    const deliberate = scoped(multiMongo, "mongodb", 0, firstLineEnd);
+    expect(deliberate.scope).toBe("selection");
+    expect(deliberate.text).toBe('db.orders.find({ "status": "paid" })');
+
+    // Selecting `<value>` on Redis preserves the Redis selection contract
+    const redisDoc = 'GET "<value>"';
+    const redisStart = redisDoc.indexOf("<value>");
+    const redisScope = scoped(redisDoc, "redis", redisStart, redisStart + "<value>".length);
+    expect(redisScope.scope).toBe("selection");
+    expect(redisScope.text).toBe("<value>");
   });
 });
 

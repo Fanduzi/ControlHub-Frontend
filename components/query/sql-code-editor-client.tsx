@@ -51,6 +51,8 @@ export type SqlCodeEditorProps = {
   onRun?: () => void;
   onFormat?: () => void;
   onEditorView?: (view: EditorView | null) => void;
+  /** Fired whenever the underlying CodeMirror document changes (including deferred external prop syncs). */
+  onDocumentSync?: (view: EditorView) => void;
   ariaLabel?: string;
   disabled?: boolean;
   /** Read-only mode: no editing, no completion, no shortcuts, aria-readonly on root. */
@@ -464,6 +466,7 @@ export function SqlCodeEditorClient({
   onRun,
   onFormat,
   onEditorView,
+  onDocumentSync,
   ariaLabel,
   disabled = false,
   readOnly = false,
@@ -480,6 +483,8 @@ export function SqlCodeEditorClient({
   const viewRef = useRef<EditorView | null>(null);
   const onEditorViewRef = useRef(onEditorView);
   onEditorViewRef.current = onEditorView;
+  const onDocumentSyncRef = useRef(onDocumentSync);
+  onDocumentSyncRef.current = onDocumentSync;
   const resolvedTheme = resolveEditorTheme(themePreference);
   const effectiveScopeKey = completionScopeKey ?? (engine ?? "");
   const prevScopeKeyRef = useRef(effectiveScopeKey);
@@ -581,6 +586,13 @@ export function SqlCodeEditorClient({
     }
     if (!readOnly) {
       extensions.push(runScopeExtension(engine, onRunScopeChange, onStatementPositionChange));
+      extensions.push(
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) {
+            onDocumentSyncRef.current?.(update.view);
+          }
+        }),
+      );
     }
 
     extensions.push(
@@ -600,7 +612,7 @@ export function SqlCodeEditorClient({
   return (
     <CodeMirror
       value={value}
-      height={height === undefined ? "220px" : `${height}px`}
+      height={height === undefined ? "184px" : `${height}px`}
       className={cn("min-w-0 max-w-full overflow-hidden text-sm", className)}
       theme={editorThemes[resolvedTheme]}
       extensions={extensions}

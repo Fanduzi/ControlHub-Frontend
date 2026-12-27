@@ -455,7 +455,7 @@
     },
     "dataExports": {
       "title": "数据导出工单",
-      "description": "受控异步 CSV/NDJSON 导出 · 脱敏校验、审批与加密归档"
+      "description": "受控异步 CSV / NDJSON / Excel (.xlsx) 导出 · 脱敏校验、审批与加密归档"
     },
     "queryApprovals": {
       "title": "查询访问审批",
@@ -10552,7 +10552,7 @@
   "dataExports": {
     "eyebrow": "数据工作台 · 受控导出",
     "title": "受控数据导出工单",
-    "description": "面向 MySQL、Percona、MariaDB、TiDB 与 PostgreSQL 的异步只读 CSV/NDJSON 导出工单。全链路强制执行列披露脱敏、双人审批、生产 Step-Up TOTP、12 MiB 加密归档存储，以及消费/吊销/过期后立即物理清除密文。",
+    "description": "面向 MySQL、Percona、MariaDB、TiDB 与 PostgreSQL 的异步只读 CSV / NDJSON / Excel (.xlsx) 导出工单。全链路强制执行列披露脱敏、双人审批、生产 Step-Up TOTP、12 MiB 加密归档存储，以及消费/吊销/过期后立即物理清除密文。",
     "actions": {
       "newTicket": "新建导出工单",
       "refresh": "刷新",

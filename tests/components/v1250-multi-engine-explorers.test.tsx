@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -452,11 +452,20 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
       const keysList = screen.getByRole("list", { name: "Approved Redis keys" });
       expect(within(keysList).getAllByRole("list")).toHaveLength(1);
 
-      // Expand Prefix Tree sibling panel -> uses role="tree" OUTSIDE keysList!
+      // Expand Prefix Tree sibling panel -> hoisted ABOVE keysList & uses role="tree" OUTSIDE keysList!
       const treePanel = screen.getByTestId("redis-sidebar-tree-panel");
       expect(keysList.contains(treePanel)).toBe(false);
+      expect(
+        Boolean(
+          treePanel.compareDocumentPosition(keysList) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+      ).toBe(true);
       await user.click(screen.getByTestId("redis-sidebar-tree-toggle"));
-      expect(await screen.findByRole("tree")).toBeInTheDocument();
+      const treeBody = await screen.findByTestId("redis-sidebar-tree-body");
+      expect(treeBody.parentElement?.className).toContain("max-h-64");
+      expect(treeBody.parentElement?.className).toContain("overflow-y-auto");
+      expect(screen.getByRole("tree")).toBeInTheDocument();
       expect(within(keysList).getAllByRole("list")).toHaveLength(1);
     });
   });
@@ -1104,6 +1113,343 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
         expect(rectSpy).toHaveBeenCalledTimes(0);
       } finally {
         paginationEl.remove();
+      }
+    });
+
+    it("v1.25.1: steps upward cleanly with >=10px gap to avoid overlapping bottom-right interactive <select> and <button> controls inside <main>", async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1854 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 905 });
+
+      const mainEl = document.createElement("main");
+      const chartSelect = document.createElement("select");
+      chartSelect.setAttribute("data-testid", "result-chart-topn-select");
+      vi.spyOn(chartSelect, "getBoundingClientRect").mockReturnValue({
+        x: 1740,
+        y: 830,
+        top: 830,
+        left: 1740,
+        right: 1830,
+        bottom: 858,
+        width: 90,
+        height: 28,
+        toJSON: () => ({}),
+      });
+      const detailBtn = document.createElement("button");
+      detailBtn.setAttribute("data-testid", "open-export-detail-2");
+      vi.spyOn(detailBtn, "getBoundingClientRect").mockReturnValue({
+        x: 1770,
+        y: 770,
+        top: 770,
+        left: 1770,
+        right: 1834,
+        bottom: 802,
+        width: 64,
+        height: 32,
+        toJSON: () => ({}),
+      });
+      mainEl.appendChild(chartSelect);
+      mainEl.appendChild(detailBtn);
+      document.body.appendChild(mainEl);
+
+      try {
+        renderTrigger();
+        const trigger = screen.getByTestId("byoa-floating-trigger");
+        // First lifts above select (top=830 -> bottom=85px, trigger Y=[772..820]),
+        // which still overlaps detailBtn (top=770, bottom=802), so it steps again to
+        // ceil(905 - 770 + 10) = 145px -> triggerBottomY = 760 (10px clear above 770)!
+        await waitFor(() => expect(trigger.style.bottom).toBe("145px"));
+        expect(trigger).not.toHaveAttribute("data-avoiding-footer");
+        const triggerBottomY = 905 - Number.parseInt(trigger.style.bottom, 10);
+        expect(triggerBottomY).toBeLessThanOrEqual(770 - 10);
+
+        // Once controls move out of the right-edge column, trigger returns to default 24px
+        vi.spyOn(chartSelect, "getBoundingClientRect").mockReturnValue({
+          x: 200,
+          y: 830,
+          top: 830,
+          left: 200,
+          right: 290,
+          bottom: 858,
+          width: 90,
+          height: 28,
+          toJSON: () => ({}),
+        });
+        vi.spyOn(detailBtn, "getBoundingClientRect").mockReturnValue({
+          x: 200,
+          y: 770,
+          top: 770,
+          left: 200,
+          right: 264,
+          bottom: 802,
+          width: 64,
+          height: 32,
+          toJSON: () => ({}),
+        });
+        fireEvent(window, new Event("resize"));
+        await waitFor(() => expect(trigger.style.bottom).toBe("24px"));
+      } finally {
+        mainEl.remove();
+      }
+    });
+
+    it("v1.25.1: coalesces mount, resize, and scroll into a single rAF with zero synchronous mount/resize scans", async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 900 });
+
+      const mainEl = document.createElement("main");
+      const btn = document.createElement("button");
+      const rectSpy = vi.spyOn(btn, "getBoundingClientRect").mockReturnValue({
+        x: 1380,
+        y: 830,
+        top: 830,
+        left: 1380,
+        right: 1430,
+        bottom: 862,
+        width: 50,
+        height: 32,
+        toJSON: () => ({}),
+      });
+      mainEl.appendChild(btn);
+      document.body.appendChild(mainEl);
+
+      const pendingFrames = new Map<number, FrameRequestCallback>();
+      let nextFrameId = 1;
+      const rafSpy = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation((cb) => {
+          const id = nextFrameId++;
+          pendingFrames.set(id, cb);
+          return id;
+        });
+      const cancelSpy = vi
+        .spyOn(window, "cancelAnimationFrame")
+        .mockImplementation((id) => {
+          pendingFrames.delete(id);
+        });
+
+      try {
+        renderTrigger();
+        // Mount schedules exactly one rAF and performs zero synchronous geometry reads
+        expect(rafSpy).toHaveBeenCalledTimes(1);
+        expect(rectSpy).toHaveBeenCalledTimes(0);
+
+        // Resize + scroll within the same frame coalesce into the existing rAF
+        fireEvent(window, new Event("resize"));
+        fireEvent(window, new Event("scroll"));
+        expect(rafSpy).toHaveBeenCalledTimes(1);
+        expect(rectSpy).toHaveBeenCalledTimes(0);
+
+        // Flushing the single frame measures exactly once
+        const callbacks = [...pendingFrames.values()];
+        pendingFrames.clear();
+        act(() => {
+          callbacks.forEach((cb) => cb(16));
+        });
+
+        expect(rectSpy).toHaveBeenCalledTimes(1);
+        const trigger = screen.getByTestId("byoa-floating-trigger");
+        await waitFor(() => expect(trigger.style.bottom).toBe("80px"));
+      } finally {
+        rafSpy.mockRestore();
+        cancelSpy.mockRestore();
+        mainEl.remove();
+      }
+    });
+
+    it("v1.25.1: incurs zero layout scans and zero rAFs on unrelated off-column mutations", async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 900 });
+
+      const mainEl = document.createElement("main");
+      const leftPanel = document.createElement("div");
+      vi.spyOn(leftPanel, "getBoundingClientRect").mockReturnValue({
+        x: 20,
+        y: 40,
+        top: 40,
+        left: 20,
+        right: 420,
+        bottom: 860,
+        width: 400,
+        height: 820,
+        toJSON: () => ({}),
+      });
+      const offColumnSpies: Array<ReturnType<typeof vi.spyOn>> = [];
+      for (let i = 0; i < 200; i += 1) {
+        const b = document.createElement("button");
+        offColumnSpies.push(
+          vi.spyOn(b, "getBoundingClientRect").mockReturnValue({
+            x: 40,
+            y: 60 + (i % 10) * 36,
+            top: 60 + (i % 10) * 36,
+            left: 40,
+            right: 160,
+            bottom: 92 + (i % 10) * 36,
+            width: 120,
+            height: 32,
+            toJSON: () => ({}),
+          }),
+        );
+        leftPanel.appendChild(b);
+      }
+      const badge = document.createElement("span");
+      leftPanel.appendChild(badge);
+      mainEl.appendChild(leftPanel);
+      document.body.appendChild(mainEl);
+
+      // Sibling outside <main> (e.g., sidebar/header)
+      const outsideMain = document.createElement("aside");
+      document.body.appendChild(outsideMain);
+
+      const rafSpy = vi.spyOn(window, "requestAnimationFrame");
+      try {
+        renderTrigger();
+        // Let initial mount rAF settle
+        await new Promise((r) => setTimeout(r, 40));
+
+        rafSpy.mockClear();
+        for (const spy of offColumnSpies) spy.mockClear();
+
+        // Trigger off-column mutations: attribute changes on off-column control
+        // & leaf span, child add/remove inside leftPanel, and outside-<main> mutation
+        const firstBtn = leftPanel.querySelector("button")!;
+        firstBtn.className = "highlighted";
+        badge.className = "pulse";
+        const transientBtn = document.createElement("button");
+        vi.spyOn(transientBtn, "getBoundingClientRect").mockReturnValue({
+          x: 40,
+          y: 120,
+          top: 120,
+          left: 40,
+          right: 160,
+          bottom: 152,
+          width: 120,
+          height: 32,
+          toJSON: () => ({}),
+        });
+        leftPanel.appendChild(transientBtn);
+        transientBtn.remove();
+        outsideMain.className = "collapsed";
+
+        // Allow MutationObserver microtasks to deliver records
+        await new Promise((r) => setTimeout(r, 40));
+
+        expect(rafSpy).toHaveBeenCalledTimes(0);
+        // None of the other 199 unrelated off-column controls were ever measured
+        const unrelatedReads = offColumnSpies
+          .slice(1)
+          .reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+        expect(unrelatedReads).toBe(0);
+      } finally {
+        rafSpy.mockRestore();
+        mainEl.remove();
+        outsideMain.remove();
+      }
+    });
+
+    it("v1.25.1: uses O(1) document.elementsFromPoint probing in real browsers without scanning 500 unrelated controls", async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1854 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 905 });
+
+      const mainEl = document.createElement("main");
+      const offColumnSpies: Array<ReturnType<typeof vi.spyOn>> = [];
+      for (let i = 0; i < 500; i += 1) {
+        const b = document.createElement("button");
+        offColumnSpies.push(
+          vi.spyOn(b, "getBoundingClientRect").mockReturnValue({
+            x: 20,
+            y: 40 + (i % 20) * 32,
+            top: 40 + (i % 20) * 32,
+            left: 20,
+            right: 140,
+            bottom: 70 + (i % 20) * 32,
+            width: 120,
+            height: 30,
+            toJSON: () => ({}),
+          }),
+        );
+        mainEl.appendChild(b);
+      }
+
+      const chartSelect = document.createElement("select");
+      const selectRect = {
+        x: 1740,
+        y: 830,
+        top: 830,
+        left: 1740,
+        right: 1830,
+        bottom: 858,
+        width: 90,
+        height: 28,
+        toJSON: () => ({}),
+      };
+      vi.spyOn(chartSelect, "getBoundingClientRect").mockReturnValue(selectRect);
+
+      const detailBtn = document.createElement("button");
+      const detailIcon = document.createElement("span");
+      detailBtn.appendChild(detailIcon);
+      const btnRect = {
+        x: 1770,
+        y: 770,
+        top: 770,
+        left: 1770,
+        right: 1834,
+        bottom: 802,
+        width: 64,
+        height: 32,
+        toJSON: () => ({}),
+      };
+      vi.spyOn(detailBtn, "getBoundingClientRect").mockReturnValue(btnRect);
+
+      mainEl.appendChild(chartSelect);
+      mainEl.appendChild(detailBtn);
+      document.body.appendChild(mainEl);
+
+      const originalElementsFromPoint = (
+        document as Document & { elementsFromPoint?: (x: number, y: number) => Element[] }
+      ).elementsFromPoint;
+      const elementsFromPointSpy = vi.fn((x: number, y: number): Element[] => {
+        const hits: Element[] = [];
+        const triggerEl = document.querySelector('[data-testid="byoa-floating-trigger"]');
+        if (triggerEl) hits.push(triggerEl);
+        if (x >= selectRect.left && x <= selectRect.right && y >= selectRect.top && y <= selectRect.bottom) {
+          hits.push(chartSelect);
+        }
+        if (x >= btnRect.left && x <= btnRect.right && y >= btnRect.top && y <= btnRect.bottom) {
+          // Simulate hitting a nested icon child inside the button
+          hits.push(detailIcon);
+        }
+        hits.push(mainEl, document.body);
+        return hits;
+      });
+      Object.defineProperty(document, "elementsFromPoint", {
+        configurable: true,
+        writable: true,
+        value: elementsFromPointSpy,
+      });
+
+      try {
+        renderTrigger();
+        const trigger = screen.getByTestId("byoa-floating-trigger");
+        await waitFor(() => expect(trigger.style.bottom).toBe("145px"));
+        expect(elementsFromPointSpy).toHaveBeenCalled();
+
+        // Zero getBoundingClientRect calls on ANY of the 500 unrelated off-column buttons!
+        const totalOffColumnReads = offColumnSpies.reduce(
+          (sum, spy) => sum + spy.mock.calls.length,
+          0,
+        );
+        expect(totalOffColumnReads).toBe(0);
+      } finally {
+        if (originalElementsFromPoint === undefined) {
+          Reflect.deleteProperty(document, "elementsFromPoint");
+        } else {
+          Object.defineProperty(document, "elementsFromPoint", {
+            configurable: true,
+            writable: true,
+            value: originalElementsFromPoint,
+          });
+        }
+        mainEl.remove();
       }
     });
   });

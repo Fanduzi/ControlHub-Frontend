@@ -126,6 +126,7 @@ export function ReadyWorksheet({
   onFormat,
   onRequestExport,
   onEditorView,
+  onEditorDocumentSync,
   formatError,
   engine,
   clickHouseNamespace,
@@ -188,6 +189,7 @@ export function ReadyWorksheet({
   onFormat?: () => void;
   onRequestExport?: () => void;
   onEditorView?: (view: EditorView | null) => void;
+  onEditorDocumentSync?: (view: EditorView) => void;
   formatError: string | null;
   engine?: string;
   clickHouseNamespace?: SchemaNamespace;
@@ -502,6 +504,7 @@ export function ReadyWorksheet({
             localEditorViewRef.current = view;
             onEditorView?.(view);
           }}
+          onDocumentSync={onEditorDocumentSync}
           ariaLabel={statementLabel}
           disabled={isExecuting || explainLoading}
           themePreference={themePreference}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Bot, Sparkles } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -21,14 +21,263 @@ const FOOTER_ZONE_WIDTH_PX = 240;
 const MIN_LIFT_BOTTOM_PX = 88;
 const MAX_LIFT_BOTTOM_PX = 144;
 const FOOTER_CLEARANCE_PX = 14;
+const DEFAULT_TRIGGER_SIZE_PX = 48;
+const DOT_CAPSULE_WIDTH_PX = 72;
+const DOT_CAPSULE_HEIGHT_PX = 44;
+const INTERACTIVE_PAD_PX = 6;
+const INTERACTIVE_GAP_PX = 10;
+const PROBE_STEP_PX = 16;
+const MAX_PROBE_STEPS = 12;
+const THROTTLE_MS = 64;
+const INTERACTIVE_ELEMENT_SELECTOR =
+  'button, select, input, a, [role="combobox"]';
+const PAGINATION_SELECTOR = '[data-pagination-controls="true"]';
+const MUTATION_ATTRIBUTE_FILTER = [
+  "class",
+  "style",
+  "hidden",
+  "aria-hidden",
+  "data-state",
+  "data-pagination-controls",
+];
 
-function computeFooterAvoidanceBottomPx(vw: number, vh: number): number | null {
-  if (typeof document === "undefined") return null;
-  const nodes = document.querySelectorAll<HTMLElement>(
-    '[data-pagination-controls="true"]',
+type TriggerAvoidance = {
+  readonly bottomPx: number;
+  readonly avoidingFooter: boolean;
+};
+
+const DEFAULT_AVOIDANCE: TriggerAvoidance = {
+  bottomPx: DEFAULT_BOTTOM_PX,
+  avoidingFooter: false,
+};
+
+function getTriggerDimensions(
+  mascotStyle: string,
+  triggerEl?: HTMLButtonElement | null,
+): { readonly width: number; readonly height: number } {
+  const width =
+    triggerEl && triggerEl.offsetWidth > 0
+      ? triggerEl.offsetWidth
+      : mascotStyle === "dot-capsule"
+        ? DOT_CAPSULE_WIDTH_PX
+        : DEFAULT_TRIGGER_SIZE_PX;
+  const height =
+    triggerEl && triggerEl.offsetHeight > 0
+      ? triggerEl.offsetHeight
+      : mascotStyle === "dot-capsule"
+        ? DOT_CAPSULE_HEIGHT_PX
+        : DEFAULT_TRIGGER_SIZE_PX;
+  return { width, height };
+}
+
+function getTriggerColumnBounds(
+  vw: number,
+  mascotStyle: string,
+  triggerEl?: HTMLButtonElement | null,
+): {
+  readonly colLeft: number;
+  readonly colRight: number;
+  readonly triggerHeight: number;
+} {
+  const { width, height } = getTriggerDimensions(mascotStyle, triggerEl);
+  return {
+    colLeft: vw - DEFAULT_RIGHT_PX - width - INTERACTIVE_PAD_PX,
+    colRight: vw - DEFAULT_RIGHT_PX + INTERACTIVE_PAD_PX,
+    triggerHeight: height,
+  };
+}
+
+function isHiddenForAvoidance(el: HTMLElement): boolean {
+  if (el.dataset.testid === "byoa-floating-trigger") return true;
+  if (
+    el.hasAttribute("hidden") ||
+    el.closest("[hidden], [aria-hidden='true']")
+  ) {
+    return true;
+  }
+  if (
+    typeof window !== "undefined" &&
+    typeof window.getComputedStyle === "function"
+  ) {
+    const style = window.getComputedStyle(el);
+    if (
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      style.opacity === "0"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isKnownOffColumn(
+  el: Element,
+  colLeft: number,
+  colRight: number,
+  vh: number,
+): boolean {
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  return (
+    rect.right <= colLeft ||
+    rect.left >= colRight ||
+    rect.bottom <= 0 ||
+    rect.top >= vh
   );
+}
+
+function sampleAxis(start: number, end: number): number[] {
+  if (end <= start) return [start];
+  const steps = Math.max(3, Math.ceil((end - start) / PROBE_STEP_PX));
+  const points: number[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    points.push(start + ((end - start) * i) / steps);
+  }
+  return points;
+}
+
+function avoidObstaclesViaElementsFromPoint(
+  mainEl: HTMLElement,
+  vw: number,
+  vh: number,
+  colLeft: number,
+  colRight: number,
+  triggerHeight: number,
+  initialBottom: number,
+  maxBottom: number,
+  triggerEl?: HTMLButtonElement | null,
+): number {
+  let candidateBottom = initialBottom;
+  const boxLeft = Math.max(0, Math.min(vw - 1, colLeft + 1));
+  const boxRight = Math.max(boxLeft, Math.min(vw - 1, colRight - 1));
+  const xs = sampleAxis(boxLeft, boxRight);
+
+  for (let step = 0; step < MAX_PROBE_STEPS; step += 1) {
+    const triggerBottomY = vh - candidateBottom;
+    const triggerTopY = triggerBottomY - triggerHeight;
+    const boxTop = Math.max(0, Math.min(vh - 1, triggerTopY - INTERACTIVE_PAD_PX));
+    const boxBottom = Math.max(
+      boxTop,
+      Math.min(vh - 1, triggerBottomY + INTERACTIVE_PAD_PX),
+    );
+    const ys = sampleAxis(boxTop, boxBottom);
+    const seenControls = new Set<HTMLElement>();
+    let nextBottom = candidateBottom;
+
+    for (const y of ys) {
+      for (const x of xs) {
+        const hitStack = document.elementsFromPoint(x, y);
+        for (const el of hitStack) {
+          if (triggerEl && (el === triggerEl || triggerEl.contains(el))) {
+            continue;
+          }
+          const control = el.closest<HTMLElement>(INTERACTIVE_ELEMENT_SELECTOR);
+          if (
+            !control ||
+            control === triggerEl ||
+            seenControls.has(control) ||
+            !mainEl.contains(control)
+          ) {
+            continue;
+          }
+          seenControls.add(control);
+          if (isHiddenForAvoidance(control)) continue;
+          const rect = control.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          if (rect.width <= 1 && rect.height <= 1) continue;
+          if (rect.right <= colLeft || rect.left >= colRight) continue;
+          if (
+            rect.bottom > triggerTopY - INTERACTIVE_PAD_PX &&
+            rect.top < triggerBottomY + INTERACTIVE_PAD_PX
+          ) {
+            const clearedBottom = Math.ceil(vh - rect.top + INTERACTIVE_GAP_PX);
+            if (clearedBottom > nextBottom) {
+              nextBottom = clearedBottom;
+            }
+          }
+        }
+      }
+    }
+
+    if (nextBottom === candidateBottom) break;
+    candidateBottom = Math.min(maxBottom, nextBottom);
+    if (candidateBottom >= maxBottom) break;
+  }
+
+  return candidateBottom;
+}
+
+function avoidObstaclesViaMainFallback(
+  mainEl: HTMLElement,
+  vh: number,
+  colLeft: number,
+  colRight: number,
+  triggerHeight: number,
+  initialBottom: number,
+  maxBottom: number,
+): number {
+  let candidateBottom = initialBottom;
+  const interactiveNodes = mainEl.querySelectorAll<HTMLElement>(
+    INTERACTIVE_ELEMENT_SELECTOR,
+  );
+  const columnObstacles: DOMRect[] = [];
+  for (const el of interactiveNodes) {
+    if (
+      el.dataset.testid === "byoa-floating-trigger" ||
+      el.hasAttribute("hidden") ||
+      el.getAttribute("aria-hidden") === "true"
+    ) {
+      continue;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (rect.width <= 1 && rect.height <= 1) continue;
+    if (rect.bottom <= 0 || rect.top >= vh) continue;
+    if (rect.right <= colLeft || rect.left >= colRight) continue;
+    if (isHiddenForAvoidance(el)) continue;
+    columnObstacles.push(rect);
+  }
+
+  if (columnObstacles.length > 0) {
+    for (let pass = 0; pass <= columnObstacles.length; pass += 1) {
+      const triggerBottomY = vh - candidateBottom;
+      const triggerTopY = triggerBottomY - triggerHeight;
+      let nextBottom = candidateBottom;
+      for (const rect of columnObstacles) {
+        if (
+          rect.bottom > triggerTopY - INTERACTIVE_PAD_PX &&
+          rect.top < triggerBottomY + INTERACTIVE_PAD_PX
+        ) {
+          const clearedBottom = Math.ceil(vh - rect.top + INTERACTIVE_GAP_PX);
+          if (clearedBottom > nextBottom) {
+            nextBottom = clearedBottom;
+          }
+        }
+      }
+      if (nextBottom === candidateBottom) break;
+      candidateBottom = Math.min(maxBottom, nextBottom);
+      if (candidateBottom >= maxBottom) break;
+    }
+  }
+
+  return candidateBottom;
+}
+
+function computeTriggerAvoidance(
+  vw: number,
+  vh: number,
+  mascotStyle: string,
+  triggerEl?: HTMLButtonElement | null,
+): TriggerAvoidance {
+  if (typeof document === "undefined" || vw <= 0 || vh <= 0) {
+    return DEFAULT_AVOIDANCE;
+  }
+
+  const paginationNodes =
+    document.querySelectorAll<HTMLElement>(PAGINATION_SELECTOR);
   let liftedBottom: number | null = null;
-  for (const el of nodes) {
+  for (const el of paginationNodes) {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
     if (
@@ -44,7 +293,144 @@ function computeFooterAvoidanceBottomPx(vw: number, vh: number): number | null {
         liftedBottom === null ? candidate : Math.max(liftedBottom, candidate);
     }
   }
-  return liftedBottom;
+
+  const avoidingFooter = liftedBottom !== null;
+  let candidateBottom = liftedBottom ?? DEFAULT_BOTTOM_PX;
+  const maxBottom = Math.max(DEFAULT_BOTTOM_PX, vh - 148);
+  const mainEl = document.querySelector<HTMLElement>("main");
+
+  if (mainEl) {
+    const { colLeft, colRight, triggerHeight } = getTriggerColumnBounds(
+      vw,
+      mascotStyle,
+      triggerEl,
+    );
+    candidateBottom =
+      typeof document.elementsFromPoint === "function"
+        ? avoidObstaclesViaElementsFromPoint(
+            mainEl,
+            vw,
+            vh,
+            colLeft,
+            colRight,
+            triggerHeight,
+            candidateBottom,
+            maxBottom,
+            triggerEl,
+          )
+        : avoidObstaclesViaMainFallback(
+            mainEl,
+            vh,
+            colLeft,
+            colRight,
+            triggerHeight,
+            candidateBottom,
+            maxBottom,
+          );
+  }
+
+  return {
+    bottomPx: Math.max(DEFAULT_BOTTOM_PX, Math.min(maxBottom, candidateBottom)),
+    avoidingFooter,
+  };
+}
+
+function isMutationRecordRelevant(
+  record: MutationRecord,
+  triggerEl: HTMLButtonElement | null,
+  colLeft: number,
+  colRight: number,
+  vh: number,
+  isCurrentlyLifted: boolean,
+): boolean {
+  if (
+    triggerEl &&
+    (record.target === triggerEl || triggerEl.contains(record.target))
+  ) {
+    return false;
+  }
+
+  if (record.type === "attributes") {
+    const target = record.target;
+    if (!(target instanceof Element)) return false;
+    if (
+      record.attributeName === "data-pagination-controls" ||
+      target.matches(PAGINATION_SELECTOR) ||
+      target.closest(PAGINATION_SELECTOR) !== null
+    ) {
+      return true;
+    }
+    if (
+      target.childElementCount === 0 &&
+      !target.matches(INTERACTIVE_ELEMENT_SELECTOR)
+    ) {
+      return false;
+    }
+    if (isKnownOffColumn(target, colLeft, colRight, vh)) {
+      return false;
+    }
+    if (
+      !isCurrentlyLifted &&
+      (target.hasAttribute("hidden") ||
+        target.getAttribute("aria-hidden") === "true")
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  if (record.type === "childList") {
+    const target = record.target;
+    if (
+      target instanceof Element &&
+      (target.matches(PAGINATION_SELECTOR) ||
+        target.closest(PAGINATION_SELECTOR) !== null)
+    ) {
+      return true;
+    }
+    const targetOffColumn =
+      target instanceof Element &&
+      isKnownOffColumn(target, colLeft, colRight, vh);
+
+    for (const node of record.removedNodes) {
+      if (!(node instanceof Element) || node === triggerEl) continue;
+      if (node.matches(PAGINATION_SELECTOR)) return true;
+      if (targetOffColumn) continue;
+      if (
+        node.matches(INTERACTIVE_ELEMENT_SELECTOR) ||
+        node.childElementCount > 0
+      ) {
+        return true;
+      }
+    }
+
+    for (const node of record.addedNodes) {
+      if (!(node instanceof Element) || node === triggerEl) continue;
+      if (node.matches(PAGINATION_SELECTOR)) return true;
+      const nodeRect = node.getBoundingClientRect();
+      const hasLayout = nodeRect.width > 0 && nodeRect.height > 0;
+      if (
+        hasLayout &&
+        (nodeRect.right <= colLeft ||
+          nodeRect.left >= colRight ||
+          nodeRect.bottom <= 0 ||
+          nodeRect.top >= vh)
+      ) {
+        continue;
+      }
+      if (targetOffColumn && !hasLayout) {
+        continue;
+      }
+      if (
+        node.matches(INTERACTIVE_ELEMENT_SELECTOR) ||
+        node.childElementCount > 0
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 function clampPosition(
@@ -79,10 +465,11 @@ export function ByoaFloatingTrigger() {
     vw: typeof window !== "undefined" ? window.innerWidth || 1280 : 1280,
     vh: typeof window !== "undefined" ? window.innerHeight || 800 : 800,
   }));
-  const [avoidFooterBottomPx, setAvoidFooterBottomPx] = useState<number | null>(
-    null,
-  );
+  const [avoidance, setAvoidance] = useState<TriggerAvoidance>(DEFAULT_AVOIDANCE);
+  const avoidanceRef = useRef<TriggerAvoidance>(DEFAULT_AVOIDANCE);
+  avoidanceRef.current = avoidance;
   const [dragPos, setDragPos] = useState<AiFloatingPosition | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const didDragRef = useRef(false);
   const dragRef = useRef<{
     pointerId: number;
@@ -96,75 +483,160 @@ export function ByoaFloatingTrigger() {
 
   const isHidden = mascotStyle === "topbar-only" || open;
 
-  const measureFooterOverlap = useCallback(() => {
-    if (typeof window === "undefined") return;
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 800;
-    setAvoidFooterBottomPx(computeFooterAvoidanceBottomPx(vw, vh));
-  }, []);
-
   useEffect(() => {
     if (typeof window === "undefined" || isHidden) return;
-    const syncViewportAndFooter = () => {
+
+    if (floatingPosition !== null) {
+      setAvoidance((prev) =>
+        prev.bottomPx === DEFAULT_AVOIDANCE.bottomPx && !prev.avoidingFooter
+          ? prev
+          : DEFAULT_AVOIDANCE,
+      );
+      let resizeRafId: number | null = null;
+      const scheduleViewportSync = () => {
+        if (resizeRafId !== null) return;
+        resizeRafId = window.requestAnimationFrame(() => {
+          resizeRafId = null;
+          const vw = window.innerWidth || 1280;
+          const vh = window.innerHeight || 800;
+          setViewport((prev) =>
+            prev.vw === vw && prev.vh === vh ? prev : { vw, vh },
+          );
+        });
+      };
+      window.addEventListener("resize", scheduleViewportSync);
+      return () => {
+        window.removeEventListener("resize", scheduleViewportSync);
+        if (resizeRafId !== null) {
+          window.cancelAnimationFrame(resizeRafId);
+        }
+      };
+    }
+
+    let rafId: number | null = null;
+    let throttleTimerId: number | null = null;
+    let lastMeasureAt = 0;
+
+    const runMeasure = () => {
+      rafId = null;
+      lastMeasureAt = performance.now();
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 800;
       setViewport((prev) =>
         prev.vw === vw && prev.vh === vh ? prev : { vw, vh },
       );
-      if (floatingPosition === null) {
-        setAvoidFooterBottomPx(computeFooterAvoidanceBottomPx(vw, vh));
-      }
+      const next = computeTriggerAvoidance(
+        vw,
+        vh,
+        mascotStyle,
+        buttonRef.current,
+      );
+      setAvoidance((prev) =>
+        prev.bottomPx === next.bottomPx &&
+        prev.avoidingFooter === next.avoidingFooter
+          ? prev
+          : next,
+      );
     };
-    syncViewportAndFooter();
-    window.addEventListener("resize", syncViewportAndFooter);
-    return () => window.removeEventListener("resize", syncViewportAndFooter);
-  }, [floatingPosition, isHidden]);
 
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      isHidden ||
-      floatingPosition !== null
-    ) {
-      setAvoidFooterBottomPx(null);
-      return;
-    }
-
-    measureFooterOverlap();
-
-    let rafId: number | null = null;
-    const scheduleMeasure = () => {
+    const scheduleMeasure = (throttled = false) => {
       if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        measureFooterOverlap();
-      });
+      if (throttled && lastMeasureAt > 0) {
+        const elapsed = performance.now() - lastMeasureAt;
+        if (elapsed < THROTTLE_MS) {
+          if (throttleTimerId === null) {
+            throttleTimerId = window.setTimeout(() => {
+              throttleTimerId = null;
+              scheduleMeasure(false);
+            }, THROTTLE_MS - elapsed);
+          }
+          return;
+        }
+      }
+      if (throttleTimerId !== null) {
+        window.clearTimeout(throttleTimerId);
+        throttleTimerId = null;
+      }
+      rafId = window.requestAnimationFrame(runMeasure);
     };
 
-    window.addEventListener("scroll", scheduleMeasure, {
+    // Single coalesced frame measurement on mount, route change, or mascot switch.
+    scheduleMeasure(false);
+
+    const handleResize = () => scheduleMeasure(false);
+    const handleScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element) {
+        const vw = window.innerWidth || 1280;
+        const vh = window.innerHeight || 800;
+        const { colLeft, colRight } = getTriggerColumnBounds(
+          vw,
+          mascotStyle,
+          buttonRef.current,
+        );
+        if (isKnownOffColumn(target, colLeft, colRight, vh)) {
+          return;
+        }
+      }
+      scheduleMeasure(true);
+    };
+
+    window.addEventListener("resize", handleResize);
+    window.addEventListener("scroll", handleScroll, {
       passive: true,
       capture: true,
     });
 
     let observer: MutationObserver | null = null;
-    if (typeof MutationObserver !== "undefined" && document.body) {
-      observer = new MutationObserver(scheduleMeasure);
-      observer.observe(document.body, {
+    const observeTarget = document.querySelector("main") ?? document.body;
+    if (typeof MutationObserver !== "undefined" && observeTarget) {
+      observer = new MutationObserver((records) => {
+        const vw = window.innerWidth || 1280;
+        const vh = window.innerHeight || 800;
+        const { colLeft, colRight } = getTriggerColumnBounds(
+          vw,
+          mascotStyle,
+          buttonRef.current,
+        );
+        const current = avoidanceRef.current;
+        const isCurrentlyLifted =
+          current.bottomPx > DEFAULT_BOTTOM_PX || current.avoidingFooter;
+        for (const record of records) {
+          if (
+            isMutationRecordRelevant(
+              record,
+              buttonRef.current,
+              colLeft,
+              colRight,
+              vh,
+              isCurrentlyLifted,
+            )
+          ) {
+            scheduleMeasure(true);
+            return;
+          }
+        }
+      });
+      observer.observe(observeTarget, {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["data-pagination-controls", "class", "style", "hidden"],
+        attributeFilter: MUTATION_ATTRIBUTE_FILTER,
       });
     }
 
     return () => {
-      window.removeEventListener("scroll", scheduleMeasure, true);
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("scroll", handleScroll, true);
       observer?.disconnect();
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
       }
+      if (throttleTimerId !== null) {
+        window.clearTimeout(throttleTimerId);
+      }
     };
-  }, [floatingPosition, isHidden, measureFooterOverlap, pathname, viewport.vh, viewport.vw]);
+  }, [floatingPosition, isHidden, mascotStyle, pathname]);
 
   if (isHidden) return null;
 
@@ -265,16 +737,17 @@ export function ByoaFloatingTrigger() {
     toggleOpen();
   }
 
-  const avoidingFooter = activePos === null && avoidFooterBottomPx !== null;
+  const avoidingFooter = activePos === null && avoidance.avoidingFooter;
   const posStyle = activePos
     ? { left: `${activePos.x}px`, top: `${activePos.y}px` }
     : {
         right: `${DEFAULT_RIGHT_PX}px`,
-        bottom: `${avoidFooterBottomPx ?? DEFAULT_BOTTOM_PX}px`,
+        bottom: `${avoidance.bottomPx}px`,
       };
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       data-testid="byoa-floating-trigger"
       data-mascot-style={mascotStyle}

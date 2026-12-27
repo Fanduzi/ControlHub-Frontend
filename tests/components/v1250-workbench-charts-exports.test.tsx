@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { EditorState } from "@codemirror/state";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -62,18 +64,64 @@ vi.mock("@/components/query/sql-code-editor", () => ({
   SqlCodeEditor: ({
     value,
     onChange,
+    onEditorView,
     ariaLabel,
   }: {
     value: string;
     onChange: (v: string) => void;
+    onEditorView?: (view: unknown) => void;
     ariaLabel: string;
-  }) => (
-    <textarea
-      aria-label={ariaLabel}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  ),
+  }) => {
+    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+    const valueRef = useRef(value);
+    const onEditorViewRef = useRef(onEditorView);
+    onEditorViewRef.current = onEditorView;
+
+    useEffect(() => {
+      valueRef.current = value;
+    }, [value]);
+
+    useEffect(() => {
+      const fakeView = {
+        get state() {
+          const text = valueRef.current;
+          const anchor = textareaRef.current?.selectionStart ?? 0;
+          const head = textareaRef.current?.selectionEnd ?? anchor;
+          return EditorState.create({
+            doc: text,
+            selection: {
+              anchor: Math.min(anchor, text.length),
+              head: Math.min(head, text.length),
+            },
+          });
+        },
+        focus: () => {
+          textareaRef.current?.focus();
+        },
+        dispatch: (spec: {
+          selection?: { anchor: number; head?: number };
+        }) => {
+          if (spec.selection && textareaRef.current) {
+            const { anchor, head = anchor } = spec.selection;
+            textareaRef.current.setSelectionRange(anchor, head);
+          }
+        },
+      };
+      onEditorViewRef.current?.(fakeView);
+      return () => {
+        onEditorViewRef.current?.(null);
+      };
+    }, []);
+
+    return (
+      <textarea
+        ref={textareaRef}
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    );
+  },
 }));
 
 import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
@@ -777,6 +825,194 @@ describe("v1.25.0 Workbench Result Chart & Governed .xlsx In-Workbench Exports",
       "SELECT sleep(10)",
     );
     expect(capturedSignal?.aborted).toBe(false);
+  });
+
+  it("v1.25.1: MongoDB explorer draft containing '<value>' auto-focuses editor and selects the '<value>' span", async () => {
+    const mongoTarget = makeTarget({
+      resourceId: 42,
+      resourceName: "orders-mongo",
+      displayName: "Orders MongoDB",
+      connectionContext: {
+        environment: "Staging",
+        owner: "DBA",
+        engine: "mongodb",
+        host: "127.0.0.1",
+        port: 27017,
+        database: "orders",
+      },
+      capability: {
+        queryKind: "mongo",
+        editorMode: "mongo",
+        languageLabel: "MongoDB find",
+      },
+    });
+    const schemaStore = new SchemaCatalog();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrap = (
+      pendingDraftCommandEvent: {
+        id: number;
+        targetId: number;
+        mode: "replace" | "insert";
+        text: string;
+      } | null,
+    ) => (
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={en}>
+          <OperatorSessionProvider
+            initialIdentity={{
+              userId: 1,
+              email: "dev@controlhub.local",
+              displayName: "Dev",
+              role: "editor",
+            }}
+          >
+            <QueryEditorShell
+              targets={[mongoTarget]}
+              activeTarget={mongoTarget}
+              targetSelectionVersion={0}
+              onActiveTargetChange={() => {}}
+              schemaStore={schemaStore}
+              pendingDraftCommandEvent={pendingDraftCommandEvent}
+            />
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(wrap(null));
+    const editor = (await screen.findByRole("textbox", {
+      name: /statement/i,
+    })) as HTMLTextAreaElement;
+
+    const draft = 'db.order_events.find({ "order_no": "<value>" })';
+    rerender(
+      wrap({
+        id: 1,
+        targetId: 42,
+        mode: "replace",
+        text: draft,
+      }),
+    );
+
+    await waitFor(() => expect(editor).toHaveValue(draft));
+    await waitFor(() => expect(editor).toHaveFocus());
+    expect(
+      editor.value.slice(editor.selectionStart, editor.selectionEnd),
+    ).toBe("<value>");
+
+    // Clicking Run immediately while `<value>` is auto-selected must submit the
+    // full valid MongoDB expression, NEVER bare `<value>`!
+    mockExecuteQueryTarget.mockResolvedValue({
+      executionId: 501,
+      status: "success",
+      targetResourceId: 42,
+      engine: "mongodb",
+      rowCount: 0,
+      truncated: false,
+      durationMs: 4,
+      limitApplied: 100,
+      executedAt: "2026-12-27T12:00:00Z",
+      columns: [],
+      rows: [],
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Run$/i }));
+    await waitFor(() => expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(1));
+    expect(mockExecuteQueryTarget.mock.calls[0]?.[1]).toMatchObject({
+      statement: draft,
+    });
+
+    // Deliberate user selection on MongoDB still runs just that selection
+    const deliberateDraft = 'db.orders.find({ "status": "paid" })\ndb.events.find({})';
+    rerender(
+      wrap({
+        id: 2,
+        targetId: 42,
+        mode: "replace",
+        text: deliberateDraft,
+      }),
+    );
+    await waitFor(() => expect(editor).toHaveValue(deliberateDraft));
+    const firstLine = 'db.orders.find({ "status": "paid" })';
+    editor.setSelectionRange(0, firstLine.length);
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Run$/i }));
+    await waitFor(() => expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(2));
+    expect(mockExecuteQueryTarget.mock.calls[1]?.[1]).toMatchObject({
+      statement: firstLine,
+    });
+  });
+
+  it("v1.25.1: Redis explorer draft containing '<value>' never arms MongoDB placeholder selection", async () => {
+    const redisTarget = makeTarget({
+      resourceId: 43,
+      resourceName: "cache-redis",
+      displayName: "Cache Redis",
+      connectionContext: {
+        environment: "Staging",
+        owner: "DBA",
+        engine: "redis",
+        host: "127.0.0.1",
+        port: 6379,
+        database: "0",
+      },
+      capability: {
+        queryKind: "redis",
+        editorMode: "redis",
+        languageLabel: "Redis command",
+      },
+    });
+    const schemaStore = new SchemaCatalog();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrap = (
+      pendingDraftCommandEvent: {
+        id: number;
+        targetId: number;
+        mode: "replace" | "insert";
+        text: string;
+      } | null,
+    ) => (
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={en}>
+          <OperatorSessionProvider
+            initialIdentity={{
+              userId: 1,
+              email: "dev@controlhub.local",
+              displayName: "Dev",
+              role: "editor",
+            }}
+          >
+            <QueryEditorShell
+              targets={[redisTarget]}
+              activeTarget={redisTarget}
+              targetSelectionVersion={0}
+              onActiveTargetChange={() => {}}
+              schemaStore={schemaStore}
+              pendingDraftCommandEvent={pendingDraftCommandEvent}
+            />
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(wrap(null));
+    const editor = (await screen.findByRole("textbox", {
+      name: /redis command/i,
+    })) as HTMLTextAreaElement;
+    editor.setSelectionRange(0, 0);
+
+    const draft = 'GET "<value>"';
+    rerender(
+      wrap({
+        id: 1,
+        targetId: 43,
+        mode: "replace",
+        text: draft,
+      }),
+    );
+
+    await waitFor(() => expect(editor).toHaveValue(draft));
+    expect(
+      editor.value.slice(editor.selectionStart, editor.selectionEnd),
+    ).not.toBe("<value>");
   });
 
   it("P1 #4, P2 #14, #15, #16, #17, #18: handles filter-empty/truncated eligibility, Row index X-axis, legend reconciliation, contiguous line hit rects, overflow/BigInt notices, and light-theme mark contrast", async () => {

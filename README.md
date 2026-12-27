@@ -1,4 +1,4 @@
-# ControlHub Frontend (`v1.25.0`)
+# ControlHub Frontend (`v1.25.1`)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -27,7 +27,7 @@ flowchart LR
 
 ---
 
-## Highlights (`v1.25.0`)
+## Highlights (`v1.25.1`)
 
 - **Dual-Workspace Navigation (`Database` / `SRE & Ops`)**: Instant in-place workspace switching with cross-workspace pending approval badges, collapsible Ops Tools, and full `Cmd/Ctrl+K` command palette.
 - **6-Engine Zero-Trust Query Workbench (`/query`)**:
@@ -44,7 +44,7 @@ flowchart LR
 
 ## Platform Comparison
 
-| Dimension | ControlHub (`v1.25.0`) | Bytebase | Archery | Yearning |
+| Dimension | ControlHub (`v1.25.1`) | Bytebase | Archery | Yearning |
 |---|---|---|---|---|
 | **Architecture & Deployment** | Single pure-Go binary with embedded Vite 8 SPA (`go:embed`, zero Node in prod) | Go binary + embedded Vue SPA (Community / Enterprise tiers) | Python / Django + Celery + Redis | Go + Vue (MySQL-focused) |
 | **Read-Only Workbench & Engines** | 6 engines: MySQL, TiDB, PostgreSQL, ClickHouse, Redis, MongoDB + SVG charts + governed `.xlsx`/CSV/NDJSON export | Broad SQL + some NoSQL (advanced masking/approvals gated in paid plans) | Broad SQL/NoSQL via inception/plugins | Primarily MySQL / MariaDB SQL audit & query |
@@ -58,7 +58,7 @@ flowchart LR
 
 ## Screenshots
 
-Live `v1.25.0` Console captures (`1440×900`):
+Live `v1.25.1` Console captures (`1440×900`):
 
 | Dual Workspaces & Database Fleet | Query Workbench Pure-SVG Chart |
 |---|---|

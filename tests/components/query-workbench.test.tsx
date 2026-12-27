@@ -230,7 +230,7 @@ describe("QueryWorkbench", () => {
     await waitFor(() => {
       expect(screen.getByLabelText("Statement")).toHaveAttribute(
         "data-editor-height",
-        "260",
+        "184",
       );
     });
   });

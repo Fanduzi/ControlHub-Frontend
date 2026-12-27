@@ -404,6 +404,116 @@ describe("v1.21.0 DBDiagWorkloadChart (pure SVG)", () => {
       "/changes/5",
     );
   });
+
+  it("v1.25.1: emits strictly unique Y-axis tick labels (0, 1) without duplicate '1' when all workload values are zero or <= 1", () => {
+    const zeroFixture = buildWorkloadResponse({
+      series: [
+        {
+          tableKey: "shop_demo.idle_table",
+          databaseName: "shop_demo",
+          tableName: "idle_table",
+          dominantOp: "select",
+          totalValue: 0,
+          surgeRatio: null,
+          points: [
+            {
+              capturedAt: "2026-12-24T00:00:00Z",
+              value: 0,
+              rowsAffected: 0,
+              qps: 0,
+              latencyMs: 0,
+              rowsExamined: 0,
+              counterReset: false,
+            },
+            {
+              capturedAt: "2026-12-24T00:30:00Z",
+              value: 0,
+              rowsAffected: 0,
+              qps: 0,
+              latencyMs: 0,
+              rowsExamined: 0,
+              counterReset: false,
+            },
+            {
+              capturedAt: "2026-12-24T01:00:00Z",
+              value: 0,
+              rowsAffected: 0,
+              qps: 0,
+              latencyMs: 0,
+              rowsExamined: 0,
+              counterReset: false,
+            },
+          ],
+        },
+      ],
+      replicationLagSeries: [],
+      timelineMarkers: [],
+    });
+
+    const { unmount } = renderWithProviders(
+      <DBDiagWorkloadChart
+        series={zeroFixture.series}
+        metric="rows_affected"
+        from={zeroFixture.from}
+        to={zeroFixture.to}
+      />,
+    );
+
+    const zeroTickLabels = screen
+      .getAllByTestId("workload-y-tick-label")
+      .map((el) => el.textContent?.trim());
+    expect(zeroTickLabels).toEqual(["0", "1"]);
+    expect(new Set(zeroTickLabels).size).toBe(zeroTickLabels.length);
+    unmount();
+
+    // Peak=1 (top=1.08) also deduplicates rounded middle tick 0.54 -> "1"
+    const unitFixture = buildWorkloadResponse({
+      series: [
+        {
+          tableKey: "shop_demo.tiny_table",
+          databaseName: "shop_demo",
+          tableName: "tiny_table",
+          dominantOp: "update",
+          totalValue: 1,
+          surgeRatio: null,
+          points: [
+            {
+              capturedAt: "2026-12-24T00:00:00Z",
+              value: 0,
+              rowsAffected: 0,
+              qps: 0,
+              latencyMs: 0,
+              rowsExamined: 0,
+              counterReset: false,
+            },
+            {
+              capturedAt: "2026-12-24T01:00:00Z",
+              value: 1,
+              rowsAffected: 1,
+              qps: 0.1,
+              latencyMs: 1,
+              rowsExamined: 1,
+              counterReset: false,
+            },
+          ],
+        },
+      ],
+      replicationLagSeries: [],
+      timelineMarkers: [],
+    });
+    renderWithProviders(
+      <DBDiagWorkloadChart
+        series={unitFixture.series}
+        metric="rows_affected"
+        from={unitFixture.from}
+        to={unitFixture.to}
+      />,
+    );
+    const unitTickLabels = screen
+      .getAllByTestId("workload-y-tick-label")
+      .map((el) => el.textContent?.trim());
+    expect(unitTickLabels).toEqual(["0", "1"]);
+  });
 });
 
 describe("v1.21.0 DBDiagWorkloadTab", () => {

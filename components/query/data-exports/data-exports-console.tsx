@@ -685,7 +685,7 @@ export function DataExportsConsole() {
                 <th className="px-4 py-3 font-medium">
                   {t("table.downloads")}
                 </th>
-                <th className="px-4 py-3 text-right font-medium">
+                <th className="py-3 pl-4 pr-14 text-right font-medium">
                   {t("table.actions")}
                 </th>
               </tr>
@@ -774,7 +774,7 @@ export function DataExportsConsole() {
                         max: ticket.maxDownloads,
                       })}
                     </td>
-                    <td className="px-4 py-3 text-right align-top">
+                    <td className="py-3 pl-4 pr-14 text-right align-top">
                       <Button
                         type="button"
                         size="sm"

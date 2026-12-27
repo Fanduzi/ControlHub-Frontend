@@ -455,7 +455,7 @@
     },
     "dataExports": {
       "title": "Data Exports",
-      "description": "Governed async CSV/NDJSON export tickets with masking & approval"
+      "description": "Governed async CSV / NDJSON / Excel (.xlsx) export tickets with masking & approval"
     },
     "queryApprovals": {
       "title": "Query Access Approvals",
@@ -10552,7 +10552,7 @@
   "dataExports": {
     "eyebrow": "Data Workbench · Governed Exports",
     "title": "Governed Data Export Tickets",
-    "description": "Submit audited, asynchronous CSV or NDJSON exports for MySQL, Percona, MariaDB, TiDB, and PostgreSQL. Column disclosure masking, two-person approval, production Step-Up TOTP, encrypted 12 MiB-capped ZIP storage, and immediate ciphertext purge are enforced end to end.",
+    "description": "Submit audited, asynchronous CSV, NDJSON, or Excel (.xlsx) exports for MySQL, Percona, MariaDB, TiDB, and PostgreSQL. Column disclosure masking, two-person approval, production Step-Up TOTP, encrypted 12 MiB-capped ZIP storage, and immediate ciphertext purge are enforced end to end.",
     "actions": {
       "newTicket": "New Export Ticket",
       "refresh": "Refresh",
