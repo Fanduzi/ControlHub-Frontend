@@ -422,7 +422,7 @@ export function ResultChartView({
       className="space-y-3 rounded-xl border border-border bg-card p-3 text-card-foreground"
     >
       {/* Controls bar */}
-      <figcaption className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+      <figcaption className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5 pr-14">
         <div
           role="group"
           aria-label={t("chartTypeLabel")}

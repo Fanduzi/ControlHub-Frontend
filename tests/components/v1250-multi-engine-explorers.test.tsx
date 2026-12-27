@@ -452,11 +452,20 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
       const keysList = screen.getByRole("list", { name: "Approved Redis keys" });
       expect(within(keysList).getAllByRole("list")).toHaveLength(1);
 
-      // Expand Prefix Tree sibling panel -> uses role="tree" OUTSIDE keysList!
+      // Expand Prefix Tree sibling panel -> hoisted ABOVE keysList & uses role="tree" OUTSIDE keysList!
       const treePanel = screen.getByTestId("redis-sidebar-tree-panel");
       expect(keysList.contains(treePanel)).toBe(false);
+      expect(
+        Boolean(
+          treePanel.compareDocumentPosition(keysList) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+      ).toBe(true);
       await user.click(screen.getByTestId("redis-sidebar-tree-toggle"));
-      expect(await screen.findByRole("tree")).toBeInTheDocument();
+      const treeBody = await screen.findByTestId("redis-sidebar-tree-body");
+      expect(treeBody.parentElement?.className).toContain("max-h-64");
+      expect(treeBody.parentElement?.className).toContain("overflow-y-auto");
+      expect(screen.getByRole("tree")).toBeInTheDocument();
       expect(within(keysList).getAllByRole("list")).toHaveLength(1);
     });
   });
@@ -1104,6 +1113,82 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
         expect(rectSpy).toHaveBeenCalledTimes(0);
       } finally {
         paginationEl.remove();
+      }
+    });
+
+    it("v1.25.1: steps upward cleanly with >=10px gap to avoid overlapping bottom-right interactive <select> and <button> controls inside <main>", async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1854 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 905 });
+
+      const mainEl = document.createElement("main");
+      const chartSelect = document.createElement("select");
+      chartSelect.setAttribute("data-testid", "result-chart-topn-select");
+      vi.spyOn(chartSelect, "getBoundingClientRect").mockReturnValue({
+        x: 1740,
+        y: 830,
+        top: 830,
+        left: 1740,
+        right: 1830,
+        bottom: 858,
+        width: 90,
+        height: 28,
+        toJSON: () => ({}),
+      });
+      const detailBtn = document.createElement("button");
+      detailBtn.setAttribute("data-testid", "open-export-detail-2");
+      vi.spyOn(detailBtn, "getBoundingClientRect").mockReturnValue({
+        x: 1770,
+        y: 770,
+        top: 770,
+        left: 1770,
+        right: 1834,
+        bottom: 802,
+        width: 64,
+        height: 32,
+        toJSON: () => ({}),
+      });
+      mainEl.appendChild(chartSelect);
+      mainEl.appendChild(detailBtn);
+      document.body.appendChild(mainEl);
+
+      try {
+        renderTrigger();
+        const trigger = screen.getByTestId("byoa-floating-trigger");
+        // First lifts above select (top=830 -> bottom=85px, trigger Y=[772..820]),
+        // which still overlaps detailBtn (top=770, bottom=802), so it steps again to
+        // ceil(905 - 770 + 10) = 145px -> triggerBottomY = 760 (10px clear above 770)!
+        await waitFor(() => expect(trigger.style.bottom).toBe("145px"));
+        expect(trigger).not.toHaveAttribute("data-avoiding-footer");
+        const triggerBottomY = 905 - Number.parseInt(trigger.style.bottom, 10);
+        expect(triggerBottomY).toBeLessThanOrEqual(770 - 10);
+
+        // Once controls move out of the right-edge column, trigger returns to default 24px
+        vi.spyOn(chartSelect, "getBoundingClientRect").mockReturnValue({
+          x: 200,
+          y: 830,
+          top: 830,
+          left: 200,
+          right: 290,
+          bottom: 858,
+          width: 90,
+          height: 28,
+          toJSON: () => ({}),
+        });
+        vi.spyOn(detailBtn, "getBoundingClientRect").mockReturnValue({
+          x: 200,
+          y: 770,
+          top: 770,
+          left: 200,
+          right: 264,
+          bottom: 802,
+          width: 64,
+          height: 32,
+          toJSON: () => ({}),
+        });
+        fireEvent(window, new Event("resize"));
+        await waitFor(() => expect(trigger.style.bottom).toBe("24px"));
+      } finally {
+        mainEl.remove();
       }
     });
   });

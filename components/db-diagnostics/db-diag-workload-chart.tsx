@@ -88,6 +88,23 @@ function normalizePointerId(event: { pointerId?: number }): number {
     : 0;
 }
 
+function buildUniqueAxisTicks(
+  top: number,
+  formatLabel: (value: number) => string,
+): number[] {
+  const bottomLabel = formatLabel(0);
+  const topLabel = formatLabel(top);
+  if (top <= 1) {
+    return topLabel === bottomLabel ? [0] : [0, top];
+  }
+  const mid = top / 2;
+  const midLabel = formatLabel(mid);
+  if (midLabel === bottomLabel || midLabel === topLabel) {
+    return topLabel === bottomLabel ? [0] : [0, top];
+  }
+  return [0, mid, top];
+}
+
 export function formatWorkloadMetricAxis(
   value: number,
   metric: DBWorkloadMetric,
@@ -314,8 +331,13 @@ export function DBDiagWorkloadChart({
       }
     }
     const top = peak > 0 ? peak * 1.08 : 1;
-    return { maxY: top, yTicks: [0, top / 2, top] };
-  }, [visibleSeries]);
+    return {
+      maxY: top,
+      yTicks: buildUniqueAxisTicks(top, (v) =>
+        formatWorkloadMetricAxis(v, metric),
+      ),
+    };
+  }, [visibleSeries, metric]);
 
   const { maxLagY, lagTicks } = useMemo(() => {
     let peak = 0;
@@ -325,7 +347,10 @@ export function DBDiagWorkloadChart({
       }
     }
     const top = peak > 0 ? peak * 1.1 : 1000;
-    return { maxLagY: top, lagTicks: [0, top / 2, top] };
+    return {
+      maxLagY: top,
+      lagTicks: buildUniqueAxisTicks(top, formatMs),
+    };
   }, [parsedLagPoints]);
 
   const yOfValue = (value: number): number => {
@@ -798,6 +823,7 @@ export function DBDiagWorkloadChart({
                     strokeDasharray={idx === 0 ? undefined : "3 3"}
                   />
                   <text
+                    data-testid="workload-y-tick-label"
                     x={PAD_LEFT - 8}
                     y={yPos + 3}
                     textAnchor="end"

@@ -77,16 +77,10 @@ function RedisObjects({
 
   return (
     <div className="space-y-2">
-      <NativeObjects
-        target={target}
-        label={label}
-        parentKind="redis_key"
-        childKind="redis_hash_field"
-      />
       {target.availableActions.redisKeySearch ? (
         <div
           data-testid="redis-sidebar-tree-panel"
-          className="border-t border-border pt-2"
+          className="border-b border-border pb-2"
         >
           <button
             type="button"
@@ -104,7 +98,7 @@ function RedisObjects({
             <span>{t("sidebarTreeTitle")}</span>
           </button>
           {treeExpanded ? (
-            <div className="mt-1.5 px-1">
+            <div className="mt-1.5 max-h-64 overflow-y-auto px-1">
               <RedisPrefixTree
                 targetId={target.resourceId}
                 active={treeExpanded}
@@ -115,6 +109,12 @@ function RedisObjects({
           ) : null}
         </div>
       ) : null}
+      <NativeObjects
+        target={target}
+        label={label}
+        parentKind="redis_key"
+        childKind="redis_hash_field"
+      />
     </div>
   );
 }

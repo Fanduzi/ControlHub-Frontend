@@ -43,10 +43,49 @@ export function objectIdentifier({
 
 import type { EditorView } from "@codemirror/view";
 
+const NEEDS_SPACE_BEFORE_RE = /[A-Za-z0-9_$"`'\])]/;
+const NEEDS_SPACE_AFTER_RE = /[A-Za-z0-9_$"`'\[]/;
+const STARTS_WITH_SEPARATOR_RE = /^[\s.,]/;
+const ENDS_WITH_SEPARATOR_RE = /[\s.,]$/;
+
+export function formatSmartIdentifierInsert(
+  prevChar: string,
+  nextChar: string,
+  identifier: string,
+): { readonly insert: string; readonly cursorOffset: number } {
+  if (identifier.length === 0) {
+    return { insert: "", cursorOffset: 0 };
+  }
+  const prependSpace =
+    prevChar.length > 0 &&
+    NEEDS_SPACE_BEFORE_RE.test(prevChar) &&
+    !STARTS_WITH_SEPARATOR_RE.test(identifier);
+  const appendSpace =
+    nextChar.length > 0 &&
+    NEEDS_SPACE_AFTER_RE.test(nextChar) &&
+    !ENDS_WITH_SEPARATOR_RE.test(identifier);
+  const prefix = prependSpace ? " " : "";
+  const suffix = appendSpace ? " " : "";
+  return {
+    insert: `${prefix}${identifier}${suffix}`,
+    cursorOffset: prefix.length + identifier.length,
+  };
+}
+
 export function insertIdentifierAtSelection(view: EditorView, identifier: string): void {
-  const selection = view.state.selection.main;
+  const { doc, selection: sel } = view.state;
+  const selection = sel.main;
+  const prevChar =
+    selection.from > 0 ? doc.sliceString(selection.from - 1, selection.from) : "";
+  const nextChar =
+    selection.to < doc.length ? doc.sliceString(selection.to, selection.to + 1) : "";
+  const { insert, cursorOffset } = formatSmartIdentifierInsert(
+    prevChar,
+    nextChar,
+    identifier,
+  );
   view.dispatch({
-    changes: { from: selection.from, to: selection.to, insert: identifier },
-    selection: { anchor: selection.from + identifier.length },
+    changes: { from: selection.from, to: selection.to, insert },
+    selection: { anchor: selection.from + cursorOffset },
   });
 }

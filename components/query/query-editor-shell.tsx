@@ -36,7 +36,11 @@ import {
   clearQueryWorkbenchHandoff,
   peekQueryWorkbenchHandoff,
 } from "@/lib/query-workbench-handoff";
-import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
+import {
+  formatSmartIdentifierInsert,
+  insertIdentifierAtSelection,
+  objectIdentifier,
+} from "@/lib/query-identifiers";
 import type { SchemaCatalog } from "@/lib/schema-catalog";
 import type { ClickHouseWorksheetCatalog } from "@/lib/use-clickhouse-worksheet-catalog";
 import {
@@ -93,6 +97,8 @@ const CreateDataExportDialog = lazy(() =>
     default: mod.CreateDataExportDialog,
   })),
 );
+
+const MONGO_VALUE_PLACEHOLDER = "<value>";
 
 export type WorkbenchDraftCommandEvent = {
   readonly id: number;
@@ -240,6 +246,36 @@ export function QueryEditorShell({
   const activeWorksheetRef = useRef(session.active);
   activeWorksheetRef.current = session.active;
   const editorViewRef = useRef<EditorView | null>(null);
+  const pendingPlaceholderSelectRef = useRef<{
+    readonly worksheetId: string;
+    readonly expectedStatement: string;
+    readonly placeholder: string;
+  } | null>(null);
+
+  const tryApplyPendingPlaceholderSelection = useCallback(
+    (view: EditorView | null): boolean => {
+      const pending = pendingPlaceholderSelectRef.current;
+      if (!pending || !view) return false;
+      if (session.active.id !== pending.worksheetId) {
+        pendingPlaceholderSelectRef.current = null;
+        return false;
+      }
+      const docText = view.state.doc.toString();
+      if (docText !== pending.expectedStatement) {
+        return false;
+      }
+      const idx = docText.indexOf(pending.placeholder);
+      pendingPlaceholderSelectRef.current = null;
+      if (idx < 0) return false;
+      view.focus();
+      view.dispatch({
+        selection: { anchor: idx, head: idx + pending.placeholder.length },
+        scrollIntoView: true,
+      });
+      return true;
+    },
+    [session],
+  );
 
   const focusActiveTabAfterCloseRef = useRef(false);
   useEffect(() => {
@@ -777,6 +813,7 @@ export function QueryEditorShell({
   );
 
   function editActiveStatement(statement: string) {
+    pendingPlaceholderSelectRef.current = null;
     persistence.markLocalWorkspaceChanged();
     session.editStatement(statement);
   }
@@ -1034,6 +1071,18 @@ export function QueryEditorShell({
     onDraftCommandConsumed?.();
 
     const { targetId, mode, text, openNewTab } = pendingDraftCommandEvent;
+    const hasPlaceholder = text.includes(MONGO_VALUE_PLACEHOLDER);
+    const armPlaceholderSelect = (worksheetId: string) => {
+      if (hasPlaceholder) {
+        pendingPlaceholderSelectRef.current = {
+          worksheetId,
+          expectedStatement: text,
+          placeholder: MONGO_VALUE_PLACEHOLDER,
+        };
+      } else {
+        pendingPlaceholderSelectRef.current = null;
+      }
+    };
     const activeBusy =
       session.active.isExecuting || session.active.explain.status === "loading";
     if (
@@ -1046,8 +1095,11 @@ export function QueryEditorShell({
       }
       persistence.markLocalWorkspaceChanged();
       session.editStatement(text);
+      armPlaceholderSelect(session.active.id);
       setActiveTab("worksheet");
-      historyCommands.pendingEditorFocusRef.current = true;
+      if (!hasPlaceholder) {
+        historyCommands.pendingEditorFocusRef.current = true;
+      }
       return;
     }
 
@@ -1056,26 +1108,48 @@ export function QueryEditorShell({
     }
     setActiveTab("worksheet");
     if (mode === "insert") {
+      pendingPlaceholderSelectRef.current = null;
       const view = editorViewRef.current;
       if (view) {
         insertIdentifierAtSelection(view, text);
         return;
       }
       const existing = session.active.statement;
-      const next = existing.trim().length > 0 ? `${existing} ${text}` : text;
+      const { insert } = formatSmartIdentifierInsert(
+        existing.slice(-1),
+        "",
+        text,
+      );
       persistence.markLocalWorkspaceChanged();
-      session.editStatement(next);
+      session.editStatement(`${existing}${insert}`);
       return;
     }
     persistence.markLocalWorkspaceChanged();
     session.editStatement(text);
-    historyCommands.pendingEditorFocusRef.current = true;
+    armPlaceholderSelect(session.active.id);
+    if (
+      !tryApplyPendingPlaceholderSelection(editorViewRef.current) &&
+      !hasPlaceholder
+    ) {
+      historyCommands.pendingEditorFocusRef.current = true;
+    }
   }, [
     pendingDraftCommandEvent,
     onDraftCommandConsumed,
     persistence,
     session,
     historyCommands.pendingEditorFocusRef,
+    tryApplyPendingPlaceholderSelection,
+  ]);
+
+  useEffect(() => {
+    if (displayedTab !== "worksheet") return;
+    tryApplyPendingPlaceholderSelection(editorViewRef.current);
+  }, [
+    activeWorksheet.id,
+    activeWorksheet.statement,
+    displayedTab,
+    tryApplyPendingPlaceholderSelection,
   ]);
 
   const showRevealSubmittedNotice =
@@ -1394,6 +1468,9 @@ export function QueryEditorShell({
                   }
                   onEditorView={(view) => {
                     editorViewRef.current = view;
+                    if (view) {
+                      tryApplyPendingPlaceholderSelection(view);
+                    }
                   }}
                   formatError={activeWorksheet.formatError}
                   clickHouseNamespace={

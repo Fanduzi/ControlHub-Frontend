@@ -1,4 +1,4 @@
-# ControlHub 前端控制台（`v1.25.0`）
+# ControlHub 前端控制台（`v1.25.1`）
 
 [English](README.md) | **简体中文**
 
@@ -27,7 +27,7 @@ flowchart LR
 
 ---
 
-## 核心亮点（`v1.25.0`）
+## 核心亮点（`v1.25.1`）
 
 - **双工作区导航（`数据库` / `SRE 运维`）**：支持在当前页面原地秒切工作区，跨工作区待审批角标实时联动，支持可折叠运维工具分组与 `Cmd/Ctrl+K` 全局命令面板。
 - **六引擎零信任查询工作台（`/query`）**：
@@ -44,7 +44,7 @@ flowchart LR
 
 ## 同类平台客观对比
 
-| 维度 | ControlHub（`v1.25.0`） | Bytebase | Archery | Yearning |
+| 维度 | ControlHub（`v1.25.1`） | Bytebase | Archery | Yearning |
 |---|---|---|---|---|
 | **架构与部署** | 单一纯 Go 二进制内嵌 Vite 8 SPA（`go:embed`，生产零 Node） | Go 二进制 + 内嵌 Vue SPA（社区版 / 企业版分层） | Python / Django + Celery + Redis | Go + Vue（聚焦 MySQL） |
 | **只读工作台与多引擎支持** | 六引擎统一治理：MySQL、TiDB、PostgreSQL、ClickHouse、Redis、MongoDB + SVG 图表 + 受控 `.xlsx`/CSV/NDJSON 导出 | 覆盖多款 SQL 与部分 NoSQL（高级脱敏与审批策略部分位于付费版） | 通过插件支持多种 SQL/NoSQL | 主打 MySQL / MariaDB SQL 审核与查询 |
@@ -58,7 +58,7 @@ flowchart LR
 
 ## 界面预览
 
-以下实拍图均截取自 `v1.25.0` 控制台（`1440×900`）：
+以下实拍图均截取自 `v1.25.1` 控制台（`1440×900`）：
 
 | 双工作区与数据库资产大盘 | 查询工作台纯 SVG 结果图表 |
 |---|---|

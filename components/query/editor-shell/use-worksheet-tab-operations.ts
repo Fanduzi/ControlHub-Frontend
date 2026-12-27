@@ -5,7 +5,10 @@ import { useCallback, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 
 import { useWorksheetTabShortcuts } from "@/hooks/use-worksheet-tab-shortcuts";
-import { insertIdentifierAtSelection } from "@/lib/query-identifiers";
+import {
+  formatSmartIdentifierInsert,
+  insertIdentifierAtSelection,
+} from "@/lib/query-identifiers";
 import {
   DEFAULT_STATEMENT,
   MAX_WORKSHEETS,
@@ -164,10 +167,20 @@ export function useWorksheetTabOperations({
 
       let proposedStatement: string;
       if (liveView) {
-        const doc = liveView.state.doc.toString();
+        const doc = liveView.state.doc;
         const range = liveView.state.selection.main;
+        const prevChar =
+          range.from > 0 ? doc.sliceString(range.from - 1, range.from) : "";
+        const nextChar =
+          range.to < doc.length ? doc.sliceString(range.to, range.to + 1) : "";
+        const { insert } = formatSmartIdentifierInsert(
+          prevChar,
+          nextChar,
+          snippet.statement,
+        );
+        const rawDoc = doc.toString();
         proposedStatement =
-          doc.slice(0, range.from) + snippet.statement + doc.slice(range.to);
+          rawDoc.slice(0, range.from) + insert + rawDoc.slice(range.to);
       } else {
         const current = active.statement;
         proposedStatement =
