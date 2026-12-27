@@ -96,6 +96,7 @@ export type ResultTableToolbarProps = {
   eligibleFKs: readonly EligibleForeignKey[];
   navigationCapability?: NavigationCapability;
   relatedRecordsTriggerRef?: React.RefObject<HTMLButtonElement | null>;
+  chartViewButtonRef?: React.RefObject<HTMLButtonElement | null>;
   onCopy: (format?: ResultCopyFormat) => void;
   onExport: (format: "csv" | "json" | "markdown") => void;
   onToggleFreezeFirst: () => void;
@@ -152,6 +153,7 @@ export function ResultTableToolbar({
   eligibleFKs,
   navigationCapability,
   relatedRecordsTriggerRef,
+  chartViewButtonRef,
   onCopy,
   onExport,
   onToggleFreezeFirst,
@@ -584,6 +586,7 @@ export function ResultTableToolbar({
               className="inline-flex"
             >
               <Button
+                ref={chartViewButtonRef}
                 type="button"
                 size="sm"
                 variant={viewMode === "chart" ? "secondary" : "ghost"}

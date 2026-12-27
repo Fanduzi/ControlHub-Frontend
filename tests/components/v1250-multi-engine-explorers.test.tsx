@@ -431,6 +431,29 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
       expect(
         buildSmartRedisDraft("demo:unapproved", "hash", [], "region"),
       ).toBe("GET demo:unapproved");
+      // BE Astra P2 #1: unknown-type leaves (e.g., reader lacks TYPE ACL) with explicit
+      // non-empty allowedCommands pick the first usable advertised command deterministically
+      expect(
+        buildSmartRedisDraft("Demo:key", "unknown", ["HGET"], "Status_A"),
+      ).toBe("HGET Demo:key Status_A");
+      expect(
+        buildSmartRedisDraft("Demo:key", "unknown", ["LRANGE"]),
+      ).toBe("LRANGE Demo:key 0 20");
+      expect(
+        buildSmartRedisDraft("Demo:key", "unknown", ["HGETALL"]),
+      ).toBe("HGETALL Demo:key");
+      expect(
+        buildSmartRedisDraft("Demo:key", "unknown", ["SMEMBERS"]),
+      ).toBe("SMEMBERS Demo:key");
+      expect(
+        buildSmartRedisDraft("Demo:key", "unknown", ["ZRANGE"]),
+      ).toBe("ZRANGE Demo:key 0 20 WITHSCORES");
+      expect(
+        buildSmartRedisDraft("Demo:key", "unknown", ["GET", "HGETALL"]),
+      ).toBe("GET Demo:key");
+      expect(
+        buildSmartRedisDraft("Demo:key", "unknown", ["HGET"]),
+      ).toBe("GET Demo:key");
 
       mockBrowseRedisKeyTree.mockResolvedValueOnce({
         mode: "tree",
@@ -1796,6 +1819,108 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
             value: originalElementsFromPoint,
           });
         }
+        mainEl.remove();
+      }
+    });
+
+    it("v1.25.2 Astra P2 #2: suspends obstacle avoidance during active pointer drag and restores clean default bottom:24px after pointercancel", async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 900 });
+
+      const mainEl = document.createElement("main");
+      const offColumnBtn = document.createElement("button");
+      offColumnBtn.setAttribute("data-testid", "off-column-action");
+      const offColumnRect = {
+        x: 180,
+        y: 820,
+        top: 820,
+        left: 180,
+        right: 280,
+        bottom: 856,
+        width: 100,
+        height: 36,
+        toJSON: () => ({}),
+      };
+      const offColumnRectSpy = vi
+        .spyOn(offColumnBtn, "getBoundingClientRect")
+        .mockReturnValue(offColumnRect);
+      mainEl.appendChild(offColumnBtn);
+      document.body.appendChild(mainEl);
+
+      try {
+        renderTrigger();
+        const trigger = screen.getByTestId("byoa-floating-trigger");
+        let triggerRect = {
+          x: 1376,
+          y: 828,
+          top: 828,
+          left: 1376,
+          right: 1424,
+          bottom: 876,
+          width: 48,
+          height: 48,
+          toJSON: () => ({}),
+        };
+        vi.spyOn(trigger, "getBoundingClientRect").mockImplementation(() => triggerRect);
+
+        // Initial mount rests cleanly at default right:16px bottom:24px
+        await new Promise((r) => setTimeout(r, 40));
+        expect(trigger.style.right).toBe("16px");
+        expect(trigger.style.bottom).toBe("24px");
+
+        // Begin dragging trigger horizontally over off-column button (x=206, y=818)
+        fireEvent.pointerDown(trigger, {
+          button: 0,
+          pointerId: 7,
+          clientX: 1400,
+          clientY: 850,
+        });
+        fireEvent.pointerMove(trigger, {
+          pointerId: 7,
+          clientX: 230,
+          clientY: 840,
+        });
+        expect(trigger.style.left).toBe("206px");
+        expect(trigger.style.top).toBe("818px");
+
+        // Trigger DOM rect now overlaps off-column button during active drag
+        triggerRect = {
+          x: 206,
+          y: 818,
+          top: 818,
+          left: 206,
+          right: 254,
+          bottom: 866,
+          width: 48,
+          height: 48,
+          toJSON: () => ({}),
+        };
+        offColumnRectSpy.mockClear();
+
+        // Resize fires while dragging -> avoidance MUST be suspended (zero obstacle scans)
+        fireEvent(window, new Event("resize"));
+        await new Promise((r) => setTimeout(r, 40));
+        expect(offColumnRectSpy).toHaveBeenCalledTimes(0);
+
+        // Cancel drag -> trigger snaps back to default right-edge column with zero stale lift
+        triggerRect = {
+          x: 1376,
+          y: 828,
+          top: 828,
+          left: 1376,
+          right: 1424,
+          bottom: 876,
+          width: 48,
+          height: 48,
+          toJSON: () => ({}),
+        };
+        fireEvent.pointerCancel(trigger, { pointerId: 7 });
+
+        await waitFor(() => expect(trigger.style.right).toBe("16px"));
+        await new Promise((r) => setTimeout(r, 40));
+        expect(trigger.style.bottom).toBe("24px");
+        expect(trigger).not.toHaveAttribute("data-avoiding-footer");
+      } finally {
         mainEl.remove();
       }
     });

@@ -527,16 +527,19 @@ export function ByoaFloatingTrigger() {
   } | null>(null);
 
   const isHidden = mascotStyle === "topbar-only" || open;
+  const isDragging = dragPos !== null;
 
   useEffect(() => {
     if (typeof window === "undefined" || isHidden) return;
 
-    if (floatingPosition !== null) {
-      setAvoidance((prev) =>
-        prev.bottomPx === DEFAULT_AVOIDANCE.bottomPx && !prev.avoidingFooter
-          ? prev
-          : DEFAULT_AVOIDANCE,
-      );
+    if (floatingPosition !== null || isDragging) {
+      if (floatingPosition !== null) {
+        setAvoidance((prev) =>
+          prev.bottomPx === DEFAULT_AVOIDANCE.bottomPx && !prev.avoidingFooter
+            ? prev
+            : DEFAULT_AVOIDANCE,
+        );
+      }
       let resizeRafId: number | null = null;
       const scheduleViewportSync = () => {
         if (resizeRafId !== null) return;
@@ -698,7 +701,7 @@ export function ByoaFloatingTrigger() {
         window.clearTimeout(throttleTimerId);
       }
     };
-  }, [floatingPosition, isHidden, mascotStyle, pathname]);
+  }, [floatingPosition, isDragging, isHidden, mascotStyle, pathname]);
 
   if (isHidden) return null;
 

@@ -117,6 +117,21 @@ export function buildSmartRedisDraft(
   if (allowedUpper.has("GET")) {
     return `GET ${key}`;
   }
+  if (allowedUpper.has("HGETALL")) {
+    return `HGETALL ${key}`;
+  }
+  if (allowedUpper.has("HGET") && trimmedField.length > 0) {
+    return `HGET ${key} ${trimmedField}`;
+  }
+  if (allowedUpper.has("LRANGE")) {
+    return `LRANGE ${key} 0 20`;
+  }
+  if (allowedUpper.has("SMEMBERS")) {
+    return `SMEMBERS ${key}`;
+  }
+  if (allowedUpper.has("ZRANGE")) {
+    return `ZRANGE ${key} 0 20 WITHSCORES`;
+  }
   if (allowedUpper.has("TTL")) {
     return `TTL ${key}`;
   }

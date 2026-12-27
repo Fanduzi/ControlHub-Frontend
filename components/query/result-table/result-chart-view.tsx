@@ -386,6 +386,10 @@ export function ResultChartView({
     activeIndex !== null && activeIndex < categoryCount
       ? chartData.categories[activeIndex]
       : null;
+  const anchorReadoutLeft =
+    activeIndex !== null &&
+    categoryCount > 1 &&
+    activeIndex >= categoryCount / 2;
 
   const pieGeometry = useMemo(() => {
     if (chartType !== "pie") return [];
@@ -721,34 +725,13 @@ export function ResultChartView({
         </div>
       ) : chartType === "pie" ? (
         <div
-          className="relative"
+          className="flex flex-col items-center gap-3 sm:flex-row sm:items-start"
           onMouseLeave={() => setActiveIndex(null)}
         >
-          {activePieSlice ? (
-            <div
-              role="status"
-              data-testid="result-chart-readout"
-              className="pointer-events-none absolute top-0.5 right-2 z-10 inline-flex flex-wrap items-center gap-2 rounded-md border border-border bg-popover/95 px-2.5 py-1 text-xs text-popover-foreground shadow-xs backdrop-blur-xs"
-            >
-              <span
-                className="size-2 rounded-full"
-                style={{ backgroundColor: activePieSlice.color }}
-                aria-hidden="true"
-              />
-              <span className="font-mono font-medium text-foreground">
-                {activePieSlice.label}
-              </span>
-              <span className="font-mono font-semibold tabular-nums text-foreground">
-                {activePieSlice.exactValue ??
-                  formatChartNumber(activePieSlice.value, locale)}
-              </span>
-              <span className="font-mono tabular-nums text-muted-foreground">
-                ({activePieSlice.percent.toFixed(1)}%)
-              </span>
-            </div>
-          ) : null}
-
-          <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+          <div
+            className="relative shrink-0"
+            data-testid="result-chart-pie-graphic"
+          >
             <svg
               role="img"
               aria-label={t("chartAriaLabel", {
@@ -789,40 +772,66 @@ export function ResultChartView({
                 );
               })}
             </svg>
+            {activePieSlice ? (
+              <div
+                role="status"
+                data-testid="result-chart-readout"
+                className="pointer-events-none absolute top-1 left-1/2 z-10 inline-flex max-w-[164px] -translate-x-1/2 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-md border border-border bg-popover/95 px-2 py-0.5 text-[11px] text-popover-foreground shadow-xs backdrop-blur-xs"
+              >
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: activePieSlice.color }}
+                  aria-hidden="true"
+                />
+                <span className="max-w-full truncate font-mono font-medium text-foreground">
+                  {activePieSlice.label}
+                </span>
+                <span className="font-mono font-semibold tabular-nums text-foreground">
+                  {activePieSlice.exactValue ??
+                    formatChartNumber(activePieSlice.value, locale)}
+                </span>
+                <span className="font-mono tabular-nums text-muted-foreground">
+                  ({activePieSlice.percent.toFixed(1)}%)
+                </span>
+              </div>
+            ) : null}
+          </div>
 
-            <div className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2">
-              {chartData.pieSlices.map((slice, idx) => (
-                <button
-                  key={slice.id}
-                  type="button"
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onFocus={() => setActiveIndex(idx)}
-                  onMouseLeave={() => setActiveIndex(null)}
-                  onBlur={() => setActiveIndex(null)}
-                  className={cn(
-                    "flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-xs transition-colors",
-                    activeIndex === idx
-                      ? "border-primary/40 bg-muted/50"
-                      : "border-border/70 bg-background",
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      className="size-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: slice.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-mono text-foreground">
-                      {slice.label}
-                    </span>
+          <div
+            data-testid="result-chart-pie-legend"
+            className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2"
+          >
+            {chartData.pieSlices.map((slice, idx) => (
+              <button
+                key={slice.id}
+                type="button"
+                onMouseEnter={() => setActiveIndex(idx)}
+                onFocus={() => setActiveIndex(idx)}
+                onMouseLeave={() => setActiveIndex(null)}
+                onBlur={() => setActiveIndex(null)}
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-xs transition-colors",
+                  activeIndex === idx
+                    ? "border-primary/40 bg-muted/50"
+                    : "border-border/70 bg-background",
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: slice.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate font-mono text-foreground">
+                    {slice.label}
                   </span>
-                  <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
-                    {slice.exactValue ?? formatChartNumber(slice.value, locale)}{" "}
-                    ({slice.percent.toFixed(1)}%)
-                  </span>
-                </button>
-              ))}
-            </div>
+                </span>
+                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+                  {slice.exactValue ?? formatChartNumber(slice.value, locale)}{" "}
+                  ({slice.percent.toFixed(1)}%)
+                </span>
+              </button>
+            ))}
           </div>
         </div>
       ) : (
@@ -834,7 +843,11 @@ export function ResultChartView({
             <div
               role="status"
               data-testid="result-chart-readout"
-              className="pointer-events-none absolute top-0.5 right-2 z-10 flex max-w-[calc(100%-5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-popover/95 px-2.5 py-1 text-xs text-popover-foreground shadow-xs backdrop-blur-xs"
+              data-readout-align={anchorReadoutLeft ? "left" : "right"}
+              className={cn(
+                "pointer-events-none absolute top-0.5 z-10 flex max-w-[70%] flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-popover/95 px-2.5 py-1 text-xs text-popover-foreground shadow-xs backdrop-blur-xs",
+                anchorReadoutLeft ? "left-16 right-auto" : "right-2 left-auto",
+              )}
             >
               <span className="font-mono font-medium text-foreground">
                 {activeCategory}
