@@ -1,4 +1,6 @@
 import { act, render, renderHook } from "@testing-library/react";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
 import { useWorksheetTabOperations } from "@/components/query/editor-shell/use-worksheet-tab-operations";
@@ -334,5 +336,95 @@ describe("WorksheetSession duplicate and closeMany ergonomics", () => {
       })),
     ).toEqual(tabsBefore);
     expect(session.activeId).toBe(activeBefore);
+  });
+
+  it("uses quote-aware smart spacing in both snippet budget preflight and live editor insertion", () => {
+    const session = new WorksheetSession({
+      initialTargetId: 1,
+      worksheetName: (i) => `Worksheet ${i}`,
+    });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const snippetText = "events";
+
+    // Calibrate prefix length inside SELECT '<prefix>|' so inserting `events`
+    // WITHOUT extra padding spaces fits the exact persisted byte budget while
+    // adding 2 phantom padding spaces would overflow it.
+    const fitsWithPayload = (payload: string) =>
+      workspaceSnapshotFits(
+        session.persistedSnapshot().map((item) =>
+          item.id === session.activeId ? { ...item, statement: payload } : item,
+        ),
+      );
+    let lo = 0;
+    let hi = 20_000;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (fitsWithPayload(`SELECT '${"a".repeat(mid)}${snippetText}'`)) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    const baseDoc = `SELECT '${"a".repeat(lo)}'`;
+    expect(fitsWithPayload(`SELECT '${"a".repeat(lo)}${snippetText}'`)).toBe(true);
+    expect(fitsWithPayload(`SELECT '${"a".repeat(lo)} ${snippetText} '`)).toBe(false);
+
+    session.editStatement(baseDoc);
+    const caret = baseDoc.length - 1;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: baseDoc,
+        selection: { anchor: caret },
+      }),
+      parent: host,
+    });
+
+    try {
+      const { result } = renderHook(() =>
+        useWorksheetTabOperations({
+          session,
+          targetsById: new Map(),
+          editorViewRef: { current: view },
+          markLocalWorkspaceChanged: vi.fn(),
+          setWorksheetLimitReached: vi.fn(),
+          setActiveTab: vi.fn(),
+          setRenamingWorksheetId: vi.fn(),
+          onAddWorksheet: vi.fn(),
+          onFocusActiveTabAfterClose: vi.fn(),
+        }),
+      );
+
+      let inserted = false;
+      act(() => {
+        inserted = result.current.insertSnippetAtCursor({
+          id: 88,
+          name: "Quoted table",
+          description: "",
+          engineType: "mysql",
+          statement: snippetText,
+          tags: [],
+          isGlobal: true,
+          owningTeamId: null,
+          scopeEnvironmentId: null,
+          scopeOwnerId: null,
+          teamName: null,
+          environmentName: null,
+          version: 1,
+          createdByUserId: 1,
+          updatedByUserId: 1,
+          createdAt: "2026-12-12T08:00:00Z",
+          updatedAt: "2026-12-12T08:00:00Z",
+        });
+      });
+
+      expect(inserted).toBe(true);
+      expect(view.state.doc.toString()).toBe(
+        `SELECT '${"a".repeat(lo)}${snippetText}'`,
+      );
+    } finally {
+      view.destroy();
+      host.remove();
+    }
   });
 });

@@ -48,14 +48,79 @@ const NEEDS_SPACE_AFTER_RE = /[A-Za-z0-9_$"`'\[]/;
 const STARTS_WITH_SEPARATOR_RE = /^[\s.,]/;
 const ENDS_WITH_SEPARATOR_RE = /[\s.,]$/;
 
+type ActiveQuote = "'" | '"' | "`" | null;
+
+/**
+ * Single linear scan up to `offset` tracking whether the insertion point sits
+ * inside an open SQL quote (`'...'`, `"..."`, or `` `...` ``). Handles doubled
+ * quote escapes (`''`, `""`, `` `` ``), backslash escapes (`\'`, `\"`, `\\`)
+ * inside single/double quotes, and SQL `--` / `/* ... *\/` comments outside quotes.
+ */
+export function isInsideQuotedSpan(doc: string, offset: number): boolean {
+  const limit = Math.max(0, Math.min(offset, doc.length));
+  let quote: ActiveQuote = null;
+
+  for (let i = 0; i < limit; i += 1) {
+    const ch = doc[i]!;
+    if (quote === null) {
+      if (ch === "-" && i + 1 < doc.length && doc[i + 1] === "-") {
+        i += 2;
+        while (i < limit && doc[i] !== "\n") {
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === "/" && i + 1 < doc.length && doc[i + 1] === "*") {
+        i += 2;
+        while (i < limit && !(doc[i] === "*" && doc[i + 1] === "/")) {
+          i += 1;
+        }
+        if (i < limit) {
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === "'" || ch === '"' || ch === "`") {
+        quote = ch;
+      }
+      continue;
+    }
+
+    if ((quote === "'" || quote === '"') && ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === quote) {
+      if (i + 1 < doc.length && doc[i + 1] === quote) {
+        i += 1;
+        continue;
+      }
+      quote = null;
+    }
+  }
+
+  return quote !== null;
+}
+
 export function formatSmartIdentifierInsert(
-  prevChar: string,
-  nextChar: string,
+  doc: string,
+  from: number,
+  to: number,
   identifier: string,
 ): { readonly insert: string; readonly cursorOffset: number } {
   if (identifier.length === 0) {
     return { insert: "", cursorOffset: 0 };
   }
+  const safeFrom = Math.max(0, Math.min(from, doc.length));
+  const safeTo = Math.max(safeFrom, Math.min(to, doc.length));
+  if (isInsideQuotedSpan(doc, safeFrom)) {
+    return {
+      insert: identifier,
+      cursorOffset: identifier.length,
+    };
+  }
+  const prevChar = safeFrom > 0 ? doc[safeFrom - 1]! : "";
+  const nextChar = safeTo < doc.length ? doc[safeTo]! : "";
   const prependSpace =
     prevChar.length > 0 &&
     NEEDS_SPACE_BEFORE_RE.test(prevChar) &&
@@ -75,13 +140,10 @@ export function formatSmartIdentifierInsert(
 export function insertIdentifierAtSelection(view: EditorView, identifier: string): void {
   const { doc, selection: sel } = view.state;
   const selection = sel.main;
-  const prevChar =
-    selection.from > 0 ? doc.sliceString(selection.from - 1, selection.from) : "";
-  const nextChar =
-    selection.to < doc.length ? doc.sliceString(selection.to, selection.to + 1) : "";
   const { insert, cursorOffset } = formatSmartIdentifierInsert(
-    prevChar,
-    nextChar,
+    doc.toString(),
+    selection.from,
+    selection.to,
     identifier,
   );
   view.dispatch({

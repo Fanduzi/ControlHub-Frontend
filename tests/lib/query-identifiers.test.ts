@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatSmartIdentifierInsert,
   insertIdentifierAtSelection,
+  isInsideQuotedSpan,
   objectIdentifier,
   quoteQueryIdentifier,
 } from "@/lib/query-identifiers";
@@ -69,13 +70,146 @@ describe("query identifiers", () => {
       betweenView.destroy();
     }
 
-    expect(formatSmartIdentifierInsert("`", "", "`orders`")).toEqual({
+    expect(formatSmartIdentifierInsert("SELECT `db`", 11, 11, "`orders`")).toEqual({
       insert: " `orders`",
       cursorOffset: 9,
     });
-    expect(formatSmartIdentifierInsert("t", "", ".event_date")).toEqual({
+    expect(formatSmartIdentifierInsert("SELECT t", 8, 8, ".event_date")).toEqual({
       insert: ".event_date",
       cursorOffset: 11,
     });
+  });
+
+  it("keeps smart spacing outside quotes (after db., inside (), after closing quote, before opening quote)", () => {
+    const afterDot = createEditor("SELECT db.", 10);
+    try {
+      insertIdentifierAtSelection(afterDot, "http_events");
+      expect(afterDot.state.doc.toString()).toBe("SELECT db.http_events");
+    } finally {
+      afterDot.destroy();
+    }
+
+    const insideParens = createEditor("SELECT COUNT()", 13);
+    try {
+      insertIdentifierAtSelection(insideParens, "http_events");
+      expect(insideParens.state.doc.toString()).toBe("SELECT COUNT(http_events)");
+    } finally {
+      insideParens.destroy();
+    }
+
+    const afterClosedLiteral = createEditor("SELECT 'foo'", 12);
+    try {
+      insertIdentifierAtSelection(afterClosedLiteral, "events");
+      expect(afterClosedLiteral.state.doc.toString()).toBe("SELECT 'foo' events");
+    } finally {
+      afterClosedLiteral.destroy();
+    }
+
+    const afterEmptyLiteral = createEditor("SELECT ''", 9);
+    try {
+      insertIdentifierAtSelection(afterEmptyLiteral, "events");
+      expect(afterEmptyLiteral.state.doc.toString()).toBe("SELECT '' events");
+    } finally {
+      afterEmptyLiteral.destroy();
+    }
+
+    const beforeOpeningQuote = createEditor("SELECT'foo'", 6);
+    try {
+      insertIdentifierAtSelection(beforeOpeningQuote, "events");
+      expect(beforeOpeningQuote.state.doc.toString()).toBe("SELECT events 'foo'");
+    } finally {
+      beforeOpeningQuote.destroy();
+    }
+
+    const replaceWholeQuotedToken = createEditor("SELECT'old'FROM", 6, 11);
+    try {
+      insertIdentifierAtSelection(replaceWholeQuotedToken, "events");
+      expect(replaceWholeQuotedToken.state.doc.toString()).toBe("SELECT events FROM");
+    } finally {
+      replaceWholeQuotedToken.destroy();
+    }
+  });
+
+  it("suppresses padding inside empty quoted spans for single quotes, double quotes, and backticks", () => {
+    const cases: Array<[string, number, string]> = [
+      ["SELECT ''", 8, "SELECT 'events'"],
+      ['SELECT ""', 8, 'SELECT "events"'],
+      ["SELECT ``", 8, "SELECT `events`"],
+    ];
+    for (const [doc, caret, expected] of cases) {
+      const view = createEditor(doc, caret);
+      try {
+        insertIdentifierAtSelection(view, "events");
+        expect(view.state.doc.toString()).toBe(expected);
+        expect(view.state.selection.main.anchor).toBe(caret + "events".length);
+      } finally {
+        view.destroy();
+      }
+    }
+  });
+
+  it("suppresses padding when replacing selected interiors inside single quotes, double quotes, and backticks", () => {
+    const cases: Array<[string, number, number, string]> = [
+      ["SELECT 'old'", 8, 11, "SELECT 'events'"],
+      ['SELECT "old"', 8, 11, 'SELECT "events"'],
+      ["SELECT `old`", 8, 11, "SELECT `events`"],
+      ["SELECT 'prefix_old_suffix'", 15, 18, "SELECT 'prefix_events_suffix'"],
+    ];
+    for (const [doc, from, to, expected] of cases) {
+      const view = createEditor(doc, from, to);
+      try {
+        insertIdentifierAtSelection(view, "events");
+        expect(view.state.doc.toString()).toBe(expected);
+        expect(view.state.selection.main.anchor).toBe(from + "events".length);
+      } finally {
+        view.destroy();
+      }
+    }
+  });
+
+  it("handles doubled quotes, backslash escapes inside single/double quotes, literal backslashes in backticks, and comments", () => {
+    // Doubled escape quotes stay inside the open span
+    expect(isInsideQuotedSpan("SELECT 'a'''", 11)).toBe(true);
+    expect(formatSmartIdentifierInsert("SELECT 'a'''", 11, 11, "events").insert).toBe("events");
+
+    expect(isInsideQuotedSpan('SELECT "a"""', 11)).toBe(true);
+    expect(formatSmartIdentifierInsert('SELECT "a"""', 11, 11, "events").insert).toBe("events");
+
+    expect(isInsideQuotedSpan("SELECT `a```", 11)).toBe(true);
+    expect(formatSmartIdentifierInsert("SELECT `a```", 11, 11, "events").insert).toBe("events");
+
+    // Backslash escapes inside single and double quotes stay inside the open span
+    expect(isInsideQuotedSpan("SELECT 'it\\''", 12)).toBe(true);
+    expect(formatSmartIdentifierInsert("SELECT 'it\\''", 12, 12, "events").insert).toBe("events");
+
+    expect(isInsideQuotedSpan('SELECT "a\\""', 11)).toBe(true);
+    expect(formatSmartIdentifierInsert('SELECT "a\\""', 11, 11, "events").insert).toBe("events");
+
+    // Escaped backslash before closing quote exits the quoted span
+    expect(isInsideQuotedSpan("SELECT 'a\\\\'", 12)).toBe(false);
+    expect(formatSmartIdentifierInsert("SELECT 'a\\\\'", 12, 12, "events").insert).toBe(" events");
+
+    // Backslash inside backticks is literal (not an escape), so closing backtick exits the span
+    expect(isInsideQuotedSpan("SELECT `a\\`", 11)).toBe(false);
+    expect(formatSmartIdentifierInsert("SELECT `a\\`", 11, 11, "events").insert).toBe(" events");
+
+    // Apostrophes inside SQL comments never corrupt quote state for subsequent SQL
+    const lineCommentDoc = "-- don't break\nSELECTWHERE";
+    const lineCaret = lineCommentDoc.indexOf("WHERE");
+    expect(isInsideQuotedSpan(lineCommentDoc, lineCaret)).toBe(false);
+    expect(formatSmartIdentifierInsert(lineCommentDoc, lineCaret, lineCaret, "events").insert).toBe(
+      " events ",
+    );
+
+    const blockCommentDoc = "/* it's fine */ SELECT ''";
+    expect(isInsideQuotedSpan(blockCommentDoc, blockCommentDoc.length - 1)).toBe(true);
+    expect(
+      formatSmartIdentifierInsert(
+        blockCommentDoc,
+        blockCommentDoc.length - 1,
+        blockCommentDoc.length - 1,
+        "events",
+      ).insert,
+    ).toBe("events");
   });
 });

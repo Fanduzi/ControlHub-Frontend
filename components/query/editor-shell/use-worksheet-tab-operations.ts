@@ -167,18 +167,14 @@ export function useWorksheetTabOperations({
 
       let proposedStatement: string;
       if (liveView) {
-        const doc = liveView.state.doc;
+        const rawDoc = liveView.state.doc.toString();
         const range = liveView.state.selection.main;
-        const prevChar =
-          range.from > 0 ? doc.sliceString(range.from - 1, range.from) : "";
-        const nextChar =
-          range.to < doc.length ? doc.sliceString(range.to, range.to + 1) : "";
         const { insert } = formatSmartIdentifierInsert(
-          prevChar,
-          nextChar,
+          rawDoc,
+          range.from,
+          range.to,
           snippet.statement,
         );
-        const rawDoc = doc.toString();
         proposedStatement =
           rawDoc.slice(0, range.from) + insert + rawDoc.slice(range.to);
       } else {

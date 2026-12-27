@@ -153,9 +153,56 @@ export type ResolvedRunScope = {
   readonly statementRange: SqlStatementRange | null;
 };
 
+export const MONGO_VALUE_PLACEHOLDER = "<value>";
+
+/**
+ * Locate the interior character range of the generated `"<value>"` placeholder
+ * inside a MongoDB worksheet draft, or null when absent.
+ */
+export function findMongoValuePlaceholderRange(
+  statement: string,
+): { readonly from: number; readonly to: number } | null {
+  const quoted = `"${MONGO_VALUE_PLACEHOLDER}"`;
+  const idx = statement.indexOf(quoted);
+  if (idx < 0) return null;
+  return {
+    from: idx + 1,
+    to: idx + 1 + MONGO_VALUE_PLACEHOLDER.length,
+  };
+}
+
+/**
+ * True when a MongoDB editor selection covers strictly the interior `<value>`
+ * token of a quoted `"<value>"` placeholder (auto-selected on explorer prefill).
+ * Executing bare `<value>` fails MongoDB grammar, so Run ignores this
+ * placeholder selection while preserving all deliberate user selections.
+ */
+export function isMongoValuePlaceholderSelection(
+  doc: string,
+  from: number,
+  to: number,
+  engine: string | undefined,
+): boolean {
+  if (engine?.trim().toLowerCase() !== "mongodb") return false;
+  if (
+    from <= 0 ||
+    to >= doc.length ||
+    to - from !== MONGO_VALUE_PLACEHOLDER.length
+  ) {
+    return false;
+  }
+  return (
+    doc.slice(from, to) === MONGO_VALUE_PLACEHOLDER &&
+    doc[from - 1] === '"' &&
+    doc[to] === '"'
+  );
+}
+
 /**
  * Resolve what Run sends for an editor state:
- * 1. a non-whitespace selection sends exactly the selected text;
+ * 1. a non-whitespace selection sends exactly the selected text (except an
+ *    auto-selected MongoDB `"<value>"` placeholder interior, which falls back
+ *    to the full valid MongoDB expression);
  * 2. SQL engines send the statement containing the cursor;
  * 3. native engines never split — the whole document (selection aside);
  * 4. a document with at most one statement sends the doc verbatim so a
@@ -169,7 +216,10 @@ export function resolveWorksheetRunScope(
   const selection = state.selection.main;
   if (!selection.empty) {
     const selected = doc.slice(selection.from, selection.to);
-    if (selected.trim() !== "") {
+    if (
+      selected.trim() !== "" &&
+      !isMongoValuePlaceholderSelection(doc, selection.from, selection.to, engine)
+    ) {
       return { text: selected, scope: "selection", statementRange: null };
     }
   }

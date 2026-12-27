@@ -899,6 +899,120 @@ describe("v1.25.0 Workbench Result Chart & Governed .xlsx In-Workbench Exports",
     expect(
       editor.value.slice(editor.selectionStart, editor.selectionEnd),
     ).toBe("<value>");
+
+    // Clicking Run immediately while `<value>` is auto-selected must submit the
+    // full valid MongoDB expression, NEVER bare `<value>`!
+    mockExecuteQueryTarget.mockResolvedValue({
+      executionId: 501,
+      status: "success",
+      targetResourceId: 42,
+      engine: "mongodb",
+      rowCount: 0,
+      truncated: false,
+      durationMs: 4,
+      limitApplied: 100,
+      executedAt: "2026-12-27T12:00:00Z",
+      columns: [],
+      rows: [],
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Run$/i }));
+    await waitFor(() => expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(1));
+    expect(mockExecuteQueryTarget.mock.calls[0]?.[1]).toMatchObject({
+      statement: draft,
+    });
+
+    // Deliberate user selection on MongoDB still runs just that selection
+    const deliberateDraft = 'db.orders.find({ "status": "paid" })\ndb.events.find({})';
+    rerender(
+      wrap({
+        id: 2,
+        targetId: 42,
+        mode: "replace",
+        text: deliberateDraft,
+      }),
+    );
+    await waitFor(() => expect(editor).toHaveValue(deliberateDraft));
+    const firstLine = 'db.orders.find({ "status": "paid" })';
+    editor.setSelectionRange(0, firstLine.length);
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Run$/i }));
+    await waitFor(() => expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(2));
+    expect(mockExecuteQueryTarget.mock.calls[1]?.[1]).toMatchObject({
+      statement: firstLine,
+    });
+  });
+
+  it("v1.25.1: Redis explorer draft containing '<value>' never arms MongoDB placeholder selection", async () => {
+    const redisTarget = makeTarget({
+      resourceId: 43,
+      resourceName: "cache-redis",
+      displayName: "Cache Redis",
+      connectionContext: {
+        environment: "Staging",
+        owner: "DBA",
+        engine: "redis",
+        host: "127.0.0.1",
+        port: 6379,
+        database: "0",
+      },
+      capability: {
+        queryKind: "redis",
+        editorMode: "redis",
+        languageLabel: "Redis command",
+      },
+    });
+    const schemaStore = new SchemaCatalog();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrap = (
+      pendingDraftCommandEvent: {
+        id: number;
+        targetId: number;
+        mode: "replace" | "insert";
+        text: string;
+      } | null,
+    ) => (
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={en}>
+          <OperatorSessionProvider
+            initialIdentity={{
+              userId: 1,
+              email: "dev@controlhub.local",
+              displayName: "Dev",
+              role: "editor",
+            }}
+          >
+            <QueryEditorShell
+              targets={[redisTarget]}
+              activeTarget={redisTarget}
+              targetSelectionVersion={0}
+              onActiveTargetChange={() => {}}
+              schemaStore={schemaStore}
+              pendingDraftCommandEvent={pendingDraftCommandEvent}
+            />
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(wrap(null));
+    const editor = (await screen.findByRole("textbox", {
+      name: /redis command/i,
+    })) as HTMLTextAreaElement;
+    editor.setSelectionRange(0, 0);
+
+    const draft = 'GET "<value>"';
+    rerender(
+      wrap({
+        id: 1,
+        targetId: 43,
+        mode: "replace",
+        text: draft,
+      }),
+    );
+
+    await waitFor(() => expect(editor).toHaveValue(draft));
+    expect(
+      editor.value.slice(editor.selectionStart, editor.selectionEnd),
+    ).not.toBe("<value>");
   });
 
   it("P1 #4, P2 #14, #15, #16, #17, #18: handles filter-empty/truncated eligibility, Row index X-axis, legend reconciliation, contiguous line hit rects, overflow/BigInt notices, and light-theme mark contrast", async () => {

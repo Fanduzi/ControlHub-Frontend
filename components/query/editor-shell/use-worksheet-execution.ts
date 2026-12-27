@@ -88,6 +88,9 @@ export function useWorksheetExecution({
 
   // Run/Explain share one scope: an editor selection, else the statement
   // under the cursor for SQL engines (whole document for native commands).
+  // For MongoDB, an auto-selected `"<value>"` placeholder interior is ignored
+  // so Run executes the full `db.<col>.find({ ... })` expression instead of a
+  // bare `<value>` fragment, while preserving all deliberate user selections.
   // Template-bound worksheets ignore editor scope and run as before.
   function editorRunScopeText(): string | undefined {
     if (templateMode) return undefined;
