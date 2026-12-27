@@ -30,7 +30,10 @@ import {
   type WorksheetRunScope,
 } from "@/lib/sql-run-scope";
 import { cn } from "@/lib/utils";
-import type { QueryEditorThemePreference } from "@/lib/query-editor-preferences";
+import {
+  DEFAULT_QUERY_EDITOR_HEIGHT,
+  type QueryEditorThemePreference,
+} from "@/lib/query-editor-preferences";
 import {
   buildColumnCompletion,
   buildKeywordCompletions,
@@ -612,7 +615,7 @@ export function SqlCodeEditorClient({
   return (
     <CodeMirror
       value={value}
-      height={height === undefined ? "184px" : `${height}px`}
+      height={height === undefined ? `${DEFAULT_QUERY_EDITOR_HEIGHT}px` : `${height}px`}
       className={cn("min-w-0 max-w-full overflow-hidden text-sm", className)}
       theme={editorThemes[resolvedTheme]}
       extensions={extensions}

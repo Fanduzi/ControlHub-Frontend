@@ -1,8 +1,8 @@
 export const QUERY_EDITOR_HEIGHT_STORAGE_KEY = "controlhub.query.editor.height";
 export const QUERY_EDITOR_THEME_STORAGE_KEY = "controlhub.query.editor.theme";
-export const MIN_QUERY_EDITOR_HEIGHT = 180;
+export const MIN_QUERY_EDITOR_HEIGHT = 140;
 export const MAX_QUERY_EDITOR_HEIGHT = 640;
-export const DEFAULT_QUERY_EDITOR_HEIGHT = 184;
+export const DEFAULT_QUERY_EDITOR_HEIGHT = 148;
 
 export type QueryEditorThemePreference =
   | "system"

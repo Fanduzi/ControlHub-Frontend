@@ -26,7 +26,7 @@ const DOT_CAPSULE_WIDTH_PX = 72;
 const DOT_CAPSULE_HEIGHT_PX = 44;
 const INTERACTIVE_PAD_PX = 6;
 const INTERACTIVE_GAP_PX = 10;
-const PROBE_STEP_PX = 16;
+const PROBE_STEP_PX = 12;
 const MAX_PROBE_STEPS = 12;
 const THROTTLE_MS = 64;
 const INTERACTIVE_ELEMENT_SELECTOR =
@@ -70,6 +70,22 @@ function getTriggerDimensions(
   return { width, height };
 }
 
+function getLayoutViewportWidth(fallbackVw: number): number {
+  if (typeof document !== "undefined") {
+    const clientWidth = document.documentElement?.clientWidth ?? 0;
+    if (clientWidth > 0) return clientWidth;
+  }
+  return fallbackVw;
+}
+
+function getLayoutViewportHeight(fallbackVh: number): number {
+  if (typeof document !== "undefined") {
+    const clientHeight = document.documentElement?.clientHeight ?? 0;
+    if (clientHeight > 0) return clientHeight;
+  }
+  return fallbackVh;
+}
+
 function getTriggerColumnBounds(
   vw: number,
   mascotStyle: string,
@@ -79,11 +95,25 @@ function getTriggerColumnBounds(
   readonly colRight: number;
   readonly triggerHeight: number;
 } {
+  const layoutVw = getLayoutViewportWidth(vw);
   const { width, height } = getTriggerDimensions(mascotStyle, triggerEl);
+  let colLeft = layoutVw - DEFAULT_RIGHT_PX - width - INTERACTIVE_PAD_PX;
+  let colRight = layoutVw - DEFAULT_RIGHT_PX + INTERACTIVE_PAD_PX;
+  let triggerHeight = height;
+  if (triggerEl) {
+    const triggerRect = triggerEl.getBoundingClientRect();
+    if (triggerRect.width > 0) {
+      colLeft = Math.min(colLeft, triggerRect.left - INTERACTIVE_PAD_PX);
+      colRight = Math.max(colRight, triggerRect.right + INTERACTIVE_PAD_PX);
+    }
+    if (triggerRect.height > 0) {
+      triggerHeight = Math.max(triggerHeight, triggerRect.height);
+    }
+  }
   return {
-    colLeft: vw - DEFAULT_RIGHT_PX - width - INTERACTIVE_PAD_PX,
-    colRight: vw - DEFAULT_RIGHT_PX + INTERACTIVE_PAD_PX,
-    triggerHeight: height,
+    colLeft,
+    colRight,
+    triggerHeight,
   };
 }
 
@@ -270,7 +300,9 @@ function computeTriggerAvoidance(
   mascotStyle: string,
   triggerEl?: HTMLButtonElement | null,
 ): TriggerAvoidance {
-  if (typeof document === "undefined" || vw <= 0 || vh <= 0) {
+  const layoutVw = getLayoutViewportWidth(vw);
+  const layoutVh = getLayoutViewportHeight(vh);
+  if (typeof document === "undefined" || layoutVw <= 0 || layoutVh <= 0) {
     return DEFAULT_AVOIDANCE;
   }
 
@@ -281,13 +313,16 @@ function computeTriggerAvoidance(
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
     if (
-      rect.bottom >= vh - FOOTER_ZONE_HEIGHT_PX &&
-      rect.right >= vw - FOOTER_ZONE_WIDTH_PX &&
-      rect.top <= vh
+      rect.bottom >= layoutVh - FOOTER_ZONE_HEIGHT_PX &&
+      rect.right >= layoutVw - FOOTER_ZONE_WIDTH_PX &&
+      rect.top <= layoutVh
     ) {
       const candidate = Math.max(
         MIN_LIFT_BOTTOM_PX,
-        Math.min(MAX_LIFT_BOTTOM_PX, Math.ceil(vh - rect.top + FOOTER_CLEARANCE_PX)),
+        Math.min(
+          MAX_LIFT_BOTTOM_PX,
+          Math.ceil(layoutVh - rect.top + FOOTER_CLEARANCE_PX),
+        ),
       );
       liftedBottom =
         liftedBottom === null ? candidate : Math.max(liftedBottom, candidate);
@@ -296,12 +331,12 @@ function computeTriggerAvoidance(
 
   const avoidingFooter = liftedBottom !== null;
   let candidateBottom = liftedBottom ?? DEFAULT_BOTTOM_PX;
-  const maxBottom = Math.max(DEFAULT_BOTTOM_PX, vh - 148);
+  const maxBottom = Math.max(DEFAULT_BOTTOM_PX, layoutVh - 148);
   const mainEl = document.querySelector<HTMLElement>("main");
 
   if (mainEl) {
     const { colLeft, colRight, triggerHeight } = getTriggerColumnBounds(
-      vw,
+      layoutVw,
       mascotStyle,
       triggerEl,
     );
@@ -309,8 +344,8 @@ function computeTriggerAvoidance(
       typeof document.elementsFromPoint === "function"
         ? avoidObstaclesViaElementsFromPoint(
             mainEl,
-            vw,
-            vh,
+            layoutVw,
+            layoutVh,
             colLeft,
             colRight,
             triggerHeight,
@@ -320,7 +355,7 @@ function computeTriggerAvoidance(
           )
         : avoidObstaclesViaMainFallback(
             mainEl,
-            vh,
+            layoutVh,
             colLeft,
             colRight,
             triggerHeight,
@@ -436,8 +471,12 @@ function isMutationRecordRelevant(
 function clampPosition(
   x: number,
   y: number,
-  vw = typeof window !== "undefined" ? window.innerWidth || 1280 : 1280,
-  vh = typeof window !== "undefined" ? window.innerHeight || 800 : 800,
+  vw = typeof window !== "undefined"
+    ? getLayoutViewportWidth(window.innerWidth || 1280)
+    : 1280,
+  vh = typeof window !== "undefined"
+    ? getLayoutViewportHeight(window.innerHeight || 800)
+    : 800,
 ): AiFloatingPosition {
   const maxX = Math.max(MARGIN_PX, vw - 72);
   const maxY = Math.max(72, vh - 72);
@@ -462,8 +501,14 @@ export function ByoaFloatingTrigger() {
   } = useByoaCopilotStatus();
 
   const [viewport, setViewport] = useState(() => ({
-    vw: typeof window !== "undefined" ? window.innerWidth || 1280 : 1280,
-    vh: typeof window !== "undefined" ? window.innerHeight || 800 : 800,
+    vw:
+      typeof window !== "undefined"
+        ? getLayoutViewportWidth(window.innerWidth || 1280)
+        : 1280,
+    vh:
+      typeof window !== "undefined"
+        ? getLayoutViewportHeight(window.innerHeight || 800)
+        : 800,
   }));
   const [avoidance, setAvoidance] = useState<TriggerAvoidance>(DEFAULT_AVOIDANCE);
   const avoidanceRef = useRef<TriggerAvoidance>(DEFAULT_AVOIDANCE);
@@ -497,8 +542,8 @@ export function ByoaFloatingTrigger() {
         if (resizeRafId !== null) return;
         resizeRafId = window.requestAnimationFrame(() => {
           resizeRafId = null;
-          const vw = window.innerWidth || 1280;
-          const vh = window.innerHeight || 800;
+          const vw = getLayoutViewportWidth(window.innerWidth || 1280);
+          const vh = getLayoutViewportHeight(window.innerHeight || 800);
           setViewport((prev) =>
             prev.vw === vw && prev.vh === vh ? prev : { vw, vh },
           );
@@ -520,8 +565,8 @@ export function ByoaFloatingTrigger() {
     const runMeasure = () => {
       rafId = null;
       lastMeasureAt = performance.now();
-      const vw = window.innerWidth || 1280;
-      const vh = window.innerHeight || 800;
+      const vw = getLayoutViewportWidth(window.innerWidth || 1280);
+      const vh = getLayoutViewportHeight(window.innerHeight || 800);
       setViewport((prev) =>
         prev.vw === vw && prev.vh === vh ? prev : { vw, vh },
       );
@@ -567,8 +612,8 @@ export function ByoaFloatingTrigger() {
     const handleScroll = (event: Event) => {
       const target = event.target;
       if (target instanceof Element) {
-        const vw = window.innerWidth || 1280;
-        const vh = window.innerHeight || 800;
+        const vw = getLayoutViewportWidth(window.innerWidth || 1280);
+        const vh = getLayoutViewportHeight(window.innerHeight || 800);
         const { colLeft, colRight } = getTriggerColumnBounds(
           vw,
           mascotStyle,
@@ -587,12 +632,28 @@ export function ByoaFloatingTrigger() {
       capture: true,
     });
 
+    const mainEl = document.querySelector<HTMLElement>("main");
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && mainEl) {
+      resizeObserver = new ResizeObserver(() => {
+        scheduleMeasure(true);
+      });
+      resizeObserver.observe(mainEl);
+      const firstChild = mainEl.firstElementChild;
+      if (
+        firstChild instanceof HTMLElement &&
+        firstChild !== buttonRef.current
+      ) {
+        resizeObserver.observe(firstChild);
+      }
+    }
+
     let observer: MutationObserver | null = null;
-    const observeTarget = document.querySelector("main") ?? document.body;
+    const observeTarget = mainEl ?? document.body;
     if (typeof MutationObserver !== "undefined" && observeTarget) {
       observer = new MutationObserver((records) => {
-        const vw = window.innerWidth || 1280;
-        const vh = window.innerHeight || 800;
+        const vw = getLayoutViewportWidth(window.innerWidth || 1280);
+        const vh = getLayoutViewportHeight(window.innerHeight || 800);
         const { colLeft, colRight } = getTriggerColumnBounds(
           vw,
           mascotStyle,
@@ -628,6 +689,7 @@ export function ByoaFloatingTrigger() {
     return () => {
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("scroll", handleScroll, true);
+      resizeObserver?.disconnect();
       observer?.disconnect();
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
@@ -686,8 +748,8 @@ export function ByoaFloatingTrigger() {
       const next = clampPosition(
         drag.originX + dx,
         drag.originY + dy,
-        window.innerWidth || viewport.vw,
-        window.innerHeight || viewport.vh,
+        getLayoutViewportWidth(window.innerWidth || viewport.vw),
+        getLayoutViewportHeight(window.innerHeight || viewport.vh),
       );
       drag.lastPos = next;
       setDragPos(next);

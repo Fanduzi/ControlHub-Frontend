@@ -397,6 +397,186 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
       expect(within(screen.getByTestId("redis-tree-breadcrumb")).getByText("demo:")).toBeInTheDocument();
     });
 
+    it("v1.25.2: drafts authority-exact, type-aware Redis commands from per-leaf allowedCommands and defaultHashField", async () => {
+      const user = userEvent.setup();
+      const onSelectLeaf = vi.fn();
+
+      // Unit coverage for buildSmartRedisDraft per-type + defaultHashField + fallback hierarchy
+      expect(
+        buildSmartRedisDraft("demo:order:101", "hash", ["HGET", "TTL", "TYPE"], "region"),
+      ).toBe("HGET demo:order:101 region");
+      expect(
+        buildSmartRedisDraft(
+          "demo:session:alpha",
+          "hash",
+          ["HGET", "HGETALL", "TTL", "TYPE"],
+          "theme",
+        ),
+      ).toBe("HGETALL demo:session:alpha");
+      expect(
+        buildSmartRedisDraft("demo:order:events", "list", ["LRANGE", "TTL", "TYPE"]),
+      ).toBe("LRANGE demo:order:events 0 20");
+      expect(
+        buildSmartRedisDraft("demo:order:tags", "set", ["SMEMBERS", "TTL", "TYPE"]),
+      ).toBe("SMEMBERS demo:order:tags");
+      expect(
+        buildSmartRedisDraft("demo:order:scores", "zset", ["ZRANGE", "TTL", "TYPE"]),
+      ).toBe("ZRANGE demo:order:scores 0 20 WITHSCORES");
+      expect(
+        buildSmartRedisDraft("demo:meta", "hash", ["TTL", "TYPE"]),
+      ).toBe("TTL demo:meta");
+      expect(
+        buildSmartRedisDraft("demo:type-only", "hash", ["TYPE"]),
+      ).toBe("TYPE demo:type-only");
+      expect(
+        buildSmartRedisDraft("demo:unapproved", "hash", [], "region"),
+      ).toBe("GET demo:unapproved");
+
+      mockBrowseRedisKeyTree.mockResolvedValueOnce({
+        mode: "tree",
+        prefix: "demo:",
+        delimiter: ":",
+        nextCursor: "0",
+        keys: [
+          "demo:order:101",
+          "demo:session:alpha",
+          "demo:order:events",
+          "demo:order:tags",
+          "demo:order:scores",
+          "demo:meta",
+          "demo:unapproved",
+          "demo:legacy",
+        ],
+        truncated: false,
+        folders: [],
+        leaves: [
+          {
+            key: "demo:order:101",
+            name: "order:101",
+            type: "hash",
+            ttlSeconds: 300,
+            allowedCommands: ["HGET", "TTL", "TYPE"],
+            defaultHashField: "region",
+          },
+          {
+            key: "demo:session:alpha",
+            name: "session:alpha",
+            type: "hash",
+            ttlSeconds: 120,
+            allowedCommands: ["HGET", "HGETALL", "TTL", "TYPE"],
+            defaultHashField: "theme",
+          },
+          {
+            key: "demo:order:events",
+            name: "order:events",
+            type: "list",
+            ttlSeconds: -1,
+            allowedCommands: ["LRANGE", "TTL", "TYPE"],
+          },
+          {
+            key: "demo:order:tags",
+            name: "order:tags",
+            type: "set",
+            ttlSeconds: -1,
+            allowedCommands: ["SMEMBERS", "TTL", "TYPE"],
+          },
+          {
+            key: "demo:order:scores",
+            name: "order:scores",
+            type: "zset",
+            ttlSeconds: -1,
+            allowedCommands: ["ZRANGE", "TTL", "TYPE"],
+          },
+          {
+            key: "demo:meta",
+            name: "meta",
+            type: "hash",
+            ttlSeconds: 60,
+            allowedCommands: ["TTL", "TYPE"],
+          },
+          {
+            key: "demo:unapproved",
+            name: "unapproved",
+            type: "hash",
+            ttlSeconds: null,
+            allowedCommands: [],
+          },
+          {
+            key: "demo:legacy",
+            name: "legacy",
+            type: "list",
+            ttlSeconds: -1,
+          },
+        ],
+      });
+
+      // Broad prop allowlist verifies per-leaf allowedCommands (including []) always takes precedence,
+      // while legacy leaves omitting allowedCommands still fall back cleanly to the prop allowlist.
+      renderIntl(
+        <RedisPrefixTree
+          targetId={41}
+          allowedCommands={["GET", "HGETALL", "LRANGE"]}
+          onSelectLeaf={onSelectLeaf}
+        />,
+      );
+
+      await user.click(await screen.findByTestId("redis-tree-leaf-demo:order:101"));
+      expect(onSelectLeaf).toHaveBeenLastCalledWith(
+        "demo:order:101",
+        "HGET demo:order:101 region",
+        expect.objectContaining({ key: "demo:order:101", defaultHashField: "region" }),
+      );
+
+      await user.click(screen.getByTestId("redis-tree-leaf-demo:session:alpha"));
+      expect(onSelectLeaf).toHaveBeenLastCalledWith(
+        "demo:session:alpha",
+        "HGETALL demo:session:alpha",
+        expect.objectContaining({ key: "demo:session:alpha" }),
+      );
+
+      await user.click(screen.getByTestId("redis-tree-leaf-demo:order:events"));
+      expect(onSelectLeaf).toHaveBeenLastCalledWith(
+        "demo:order:events",
+        "LRANGE demo:order:events 0 20",
+        expect.objectContaining({ key: "demo:order:events" }),
+      );
+
+      await user.click(screen.getByTestId("redis-tree-leaf-demo:order:tags"));
+      expect(onSelectLeaf).toHaveBeenLastCalledWith(
+        "demo:order:tags",
+        "SMEMBERS demo:order:tags",
+        expect.objectContaining({ key: "demo:order:tags" }),
+      );
+
+      await user.click(screen.getByTestId("redis-tree-leaf-demo:order:scores"));
+      expect(onSelectLeaf).toHaveBeenLastCalledWith(
+        "demo:order:scores",
+        "ZRANGE demo:order:scores 0 20 WITHSCORES",
+        expect.objectContaining({ key: "demo:order:scores" }),
+      );
+
+      await user.click(screen.getByTestId("redis-tree-leaf-demo:meta"));
+      expect(onSelectLeaf).toHaveBeenLastCalledWith(
+        "demo:meta",
+        "TTL demo:meta",
+        expect.objectContaining({ key: "demo:meta" }),
+      );
+
+      await user.click(screen.getByTestId("redis-tree-leaf-demo:unapproved"));
+      expect(onSelectLeaf).toHaveBeenLastCalledWith(
+        "demo:unapproved",
+        "GET demo:unapproved",
+        expect.objectContaining({ key: "demo:unapproved", allowedCommands: [] }),
+      );
+
+      await user.click(screen.getByTestId("redis-tree-leaf-demo:legacy"));
+      expect(onSelectLeaf).toHaveBeenLastCalledWith(
+        "demo:legacy",
+        "LRANGE demo:legacy 0 20",
+        expect.objectContaining({ key: "demo:legacy" }),
+      );
+    });
+
     it("keeps Redis sidebar <ul aria-label='Approved Redis keys'> untouched while rendering collapsible sibling Prefix Tree", async () => {
       const user = userEvent.setup();
       const onDraftCommand = vi.fn();
@@ -1440,6 +1620,173 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
         );
         expect(totalOffColumnReads).toBe(0);
       } finally {
+        if (originalElementsFromPoint === undefined) {
+          Reflect.deleteProperty(document, "elementsFromPoint");
+        } else {
+          Object.defineProperty(document, "elementsFromPoint", {
+            configurable: true,
+            writable: true,
+            value: originalElementsFromPoint,
+          });
+        }
+        mainEl.remove();
+      }
+    });
+
+    it("v1.25.2: aligns column bounds to layout viewport clientWidth (scrollbar desync) and re-measures via main ResizeObserver on async growth", async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1854 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 905 });
+
+      const originalClientWidthDesc = Object.getOwnPropertyDescriptor(
+        document.documentElement,
+        "clientWidth",
+      );
+      const originalClientHeightDesc = Object.getOwnPropertyDescriptor(
+        document.documentElement,
+        "clientHeight",
+      );
+      // Simulate an 8px vertical scrollbar (layout viewport width = 1846 < innerWidth = 1854)
+      Object.defineProperty(document.documentElement, "clientWidth", {
+        configurable: true,
+        value: 1846,
+      });
+      Object.defineProperty(document.documentElement, "clientHeight", {
+        configurable: true,
+        value: 905,
+      });
+
+      const observedElements: Element[] = [];
+      let resizeCallback: ResizeObserverCallback | null = null;
+      const disconnectSpy = vi.fn();
+      const OriginalResizeObserver = globalThis.ResizeObserver;
+      class ControllableResizeObserver {
+        constructor(cb: ResizeObserverCallback) {
+          resizeCallback = cb;
+        }
+        observe(target: Element) {
+          observedElements.push(target);
+        }
+        unobserve() {}
+        disconnect() {
+          disconnectSpy();
+        }
+      }
+      globalThis.ResizeObserver =
+        ControllableResizeObserver as unknown as typeof ResizeObserver;
+
+      const mainEl = document.createElement("main");
+      const contentWrapper = document.createElement("div");
+      const cardBtn = document.createElement("button");
+      cardBtn.setAttribute("data-testid", "change-plan-card-2");
+      // Initially card button #2 sits well above the bottom-right trigger zone
+      let cardRect = {
+        x: 1026,
+        y: 400,
+        top: 400,
+        left: 1026,
+        right: 1793,
+        bottom: 420,
+        width: 767,
+        height: 20,
+        toJSON: () => ({}),
+      };
+      vi.spyOn(cardBtn, "getBoundingClientRect").mockImplementation(() => cardRect);
+      contentWrapper.appendChild(cardBtn);
+      mainEl.appendChild(contentWrapper);
+      document.body.appendChild(mainEl);
+
+      const originalElementsFromPoint = (
+        document as Document & { elementsFromPoint?: (x: number, y: number) => Element[] }
+      ).elementsFromPoint;
+      const elementsFromPointSpy = vi.fn((x: number, y: number): Element[] => {
+        const hits: Element[] = [];
+        const triggerEl = document.querySelector('[data-testid="byoa-floating-trigger"]');
+        if (triggerEl) hits.push(triggerEl);
+        if (
+          x >= cardRect.left &&
+          x <= cardRect.right &&
+          y >= cardRect.top &&
+          y <= cardRect.bottom
+        ) {
+          hits.push(cardBtn);
+        }
+        hits.push(mainEl, document.body);
+        return hits;
+      });
+      Object.defineProperty(document, "elementsFromPoint", {
+        configurable: true,
+        writable: true,
+        value: elementsFromPointSpy,
+      });
+
+      try {
+        const { unmount } = renderTrigger();
+        const trigger = screen.getByTestId("byoa-floating-trigger");
+        // Rendered trigger sits at left=1782..1830 (1846 - 16 - 48 = 1782)
+        vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+          x: 1782,
+          y: 833,
+          top: 833,
+          left: 1782,
+          right: 1830,
+          bottom: 881,
+          width: 48,
+          height: 48,
+          toJSON: () => ({}),
+        });
+
+        await waitFor(() => expect(elementsFromPointSpy).toHaveBeenCalled());
+        expect(trigger.style.bottom).toBe("24px");
+        expect(observedElements).toContain(mainEl);
+
+        // Simulate async API content above #2 growing <main> and pushing cardBtn #2
+        // into the exact 11x18px bottom-left corner overlap observed live on /changes/5!
+        cardRect = {
+          x: 1026,
+          y: 863,
+          top: 863,
+          left: 1026,
+          right: 1793,
+          bottom: 883,
+          width: 767,
+          height: 20,
+          toJSON: () => ({}),
+        };
+
+        act(() => {
+          resizeCallback?.(
+            [] as unknown as ResizeObserverEntry[],
+            {} as ResizeObserver,
+          );
+        });
+
+        // Must lift to ceil(905 - 863 + 10) = 52px -> triggerBottomY = 853 (0px overlap, 10px clearance!)
+        await waitFor(() => expect(trigger.style.bottom).toBe("52px"));
+        const triggerBottomY = 905 - Number.parseInt(trigger.style.bottom, 10);
+        expect(triggerBottomY).toBeLessThanOrEqual(863 - 10);
+
+        unmount();
+        expect(disconnectSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        globalThis.ResizeObserver = OriginalResizeObserver;
+        if (originalClientWidthDesc) {
+          Object.defineProperty(
+            document.documentElement,
+            "clientWidth",
+            originalClientWidthDesc,
+          );
+        } else {
+          Reflect.deleteProperty(document.documentElement, "clientWidth");
+        }
+        if (originalClientHeightDesc) {
+          Object.defineProperty(
+            document.documentElement,
+            "clientHeight",
+            originalClientHeightDesc,
+          );
+        } else {
+          Reflect.deleteProperty(document.documentElement, "clientHeight");
+        }
         if (originalElementsFromPoint === undefined) {
           Reflect.deleteProperty(document, "elementsFromPoint");
         } else {

@@ -27,6 +27,7 @@ import {
   serializeQueryResultMarkdown,
 } from "@/lib/query-result-export";
 import {
+  isResultPageFilterActive,
   RESULT_FILTER_ALL_COLUMNS,
   viewQueryResultPage,
   type ResultPageFilter,
@@ -840,7 +841,8 @@ export function ResultTable({
           {t("result.revealExportBlockedNotice")}
         </p>
       ) : null}
-      {filterableColumns.length > 0 && (
+      {filterableColumns.length > 0 &&
+        (viewMode !== "chart" || isResultPageFilterActive(filter)) && (
         <ResultPageFilterBar
           filterableColumns={filterableColumns}
           columnLabel={columnLabel}

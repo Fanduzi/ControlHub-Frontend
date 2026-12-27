@@ -14,6 +14,8 @@ export interface RedisTreeLeaf {
   name: string;
   type: string;
   ttlSeconds: number | null;
+  allowedCommands?: string[];
+  defaultHashField?: string;
 }
 
 export interface RedisKeyTreeResponse {
@@ -58,44 +60,70 @@ export function browseRedisKeyTree(
   );
 }
 
-const READONLY_REDIS_COMMANDS_BY_TYPE: Record<
-  string,
-  { verb: string; build: (key: string) => string }
-> = {
-  hash: { verb: "HGETALL", build: (key) => `HGETALL ${key}` },
-  list: { verb: "LRANGE", build: (key) => `LRANGE ${key} 0 20` },
-  set: { verb: "SMEMBERS", build: (key) => `SMEMBERS ${key}` },
-  zset: { verb: "ZRANGE", build: (key) => `ZRANGE ${key} 0 20 WITHSCORES` },
-  string: { verb: "GET", build: (key) => `GET ${key}` },
-};
-
 /**
  * Picks a safe, strictly read-only Redis command draft for a leaf key based on
- * its reported Redis TYPE and an explicit allowed command allowlist. When
- * `allowedCommands` is omitted or empty (unknown authority), ALWAYS uses the
- * conservative `GET <key>` fallback so unauthorized commands (e.g. `HGETALL`
- * on a field-scoped hash) are never drafted.
+ * its reported Redis TYPE, an explicit allowed command allowlist, and an
+ * optional approved default hash field. When `allowedCommands` is omitted or
+ * empty (unknown authority), ALWAYS uses the conservative `GET <key>` fallback
+ * so unauthorized commands (e.g. `HGETALL` on a field-scoped hash) are never
+ * drafted.
  */
 export function buildSmartRedisDraft(
   key: string,
   keyType?: string | null,
   allowedCommands?: readonly string[],
+  defaultHashField?: string | null,
 ): string {
   if (!allowedCommands || allowedCommands.length === 0) {
-    return `GET ${key}`;
-  }
-  const normalizedType = (keyType ?? "").trim().toLowerCase();
-  const entry = READONLY_REDIS_COMMANDS_BY_TYPE[normalizedType];
-  if (!entry) {
     return `GET ${key}`;
   }
   const allowedUpper = new Set(
     allowedCommands.map((cmd) => cmd.trim().toUpperCase()),
   );
-  if (!allowedUpper.has(entry.verb)) {
+  const normalizedType = (keyType ?? "").trim().toLowerCase();
+  const trimmedField = (defaultHashField ?? "").trim();
+
+  switch (normalizedType) {
+    case "hash":
+      if (allowedUpper.has("HGETALL")) {
+        return `HGETALL ${key}`;
+      }
+      if (allowedUpper.has("HGET") && trimmedField.length > 0) {
+        return `HGET ${key} ${trimmedField}`;
+      }
+      break;
+    case "list":
+      if (allowedUpper.has("LRANGE")) {
+        return `LRANGE ${key} 0 20`;
+      }
+      break;
+    case "set":
+      if (allowedUpper.has("SMEMBERS")) {
+        return `SMEMBERS ${key}`;
+      }
+      break;
+    case "zset":
+      if (allowedUpper.has("ZRANGE")) {
+        return `ZRANGE ${key} 0 20 WITHSCORES`;
+      }
+      break;
+    case "string":
+      if (allowedUpper.has("GET")) {
+        return `GET ${key}`;
+      }
+      break;
+  }
+
+  if (allowedUpper.has("GET")) {
     return `GET ${key}`;
   }
-  return entry.build(key);
+  if (allowedUpper.has("TTL")) {
+    return `TTL ${key}`;
+  }
+  if (allowedUpper.has("TYPE")) {
+    return `TYPE ${key}`;
+  }
+  return `GET ${key}`;
 }
 
 export interface MongoCollectionFieldInfo {
